@@ -1,0 +1,17 @@
+{
+  "name": "Auto-Diag",
+  "short_name": "Auto-Diag",
+  "description": "Fehlerspeicher per OBDLink CX auslesen: Mercedes CLK 240 und Skoda Kodiaq.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1f4b",
+  "theme_color": "#0b1f4b",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Auto-Diag</title>
 <meta name="claude:search" content="Eine Handy-Diagnose-App, die über einen Bluetooth-OBD2-Adapter den Fehlerspeicher eines Autos ausliest und als Dashboard mit Code, Klartext, Schweregrad und Steuergerät zeigt. Man wählt das Fahrzeug, verbindet den Adapter und startet den Scan; ein Demo-Modus zeigt Beispieldaten. Dunkelblaues Kopfband, weiße Karten, farbige Schweregrade. Ähnlich wie OBD-Scanner-Apps.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1f4b">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -151,6 +155,8 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
    <li>Zündung an, Motor aus. Fahrzeug oben wählen, „Adapter verbinden“ tippen und den OBDLink im Chrome-Dialog auswählen. Das Pairing in den Android-Einstellungen ist nicht nötig.</li>
    <li>„Fehlerspeicher auslesen“ tippen. Der Scan dauert 20 Sekunden bis 2 Minuten.</li>
   </ol>
+  <h3>Als App aufs Handy</h3>
+  <p>In Chrome auf Android <b>svhenni2405.github.io/autodiag</b> öffnen, oben rechts das Drei-Punkte-Menü, dann „App installieren“ oder „Zum Startbildschirm hinzufügen“. Danach startet Auto-Diag wie eine normale App mit eigenem Symbol und funktioniert auch ohne Internet, etwa in der Tiefgarage.</p>
   <h3>Was sicher funktioniert und was experimentell ist</h3>
   <p><b>OBD2 (beide Autos):</b> gespeicherte (Mode 03), ausstehende (07) und permanente Fehler (0A) des Motors und meist des Getriebes, Warnlampe, Batteriespannung, Fahrgestellnummer. Das ist Standard und läuft mit jedem Benziner ab 2001.</p>
   <p><b>Weitere Steuergeräte, experimentell:</b> Beim Kodiaq fragt die App ABS/ESC, Airbag, Kombiinstrument, Gateway, Bordnetz, Klima, Lenkung und Infotainment per UDS an (Dienst 19). Beim CLK nutzt Mercedes KWP2000; welche Steuergeräte über die OBD-Buchse per CAN erreichbar sind, hängt vom Baujahr ab. Ein CLK bis etwa 2005 spricht oft nur K-Line, dann liefert nur der OBD2-Teil Ergebnisse. „CAN-Adressen suchen“ im Protokoll-Tab findet heraus, welche Steuergeräte antworten.</p>
@@ -586,6 +592,7 @@ if(!navigator.bluetooth)w.push('Dieser Browser kann kein Web Bluetooth. Die Verb
 else{try{if(document.featurePolicy&&!document.featurePolicy.allowsFeature('bluetooth'))w.push('Diese Ansicht blockiert Bluetooth. Öffne die App direkt in Chrome, um den Adapter zu verbinden. Der Demo-Modus geht auch hier.')}catch(e){}}
 if(w.length){$('#warn').hidden=false;$('#warn').textContent=w.join(' ')}
 ui();render();renderHist();
+try{if('serviceWorker' in navigator&&location.protocol==='https:'&&window.top===window&&/github\.io$/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 }
 </script>
 </body>
