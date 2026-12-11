@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auto-Diag</title>
+<meta name="claude:search" content="Eine Handy-Diagnose-App, die über einen Bluetooth-OBD2-Adapter den Fehlerspeicher eines Autos ausliest und als Dashboard mit Code, Klartext, Schweregrad und Steuergerät zeigt. Man wählt das Fahrzeug, verbindet den Adapter und startet den Scan; ein Demo-Modus zeigt Beispieldaten. Dunkelblaues Kopfband, weiße Karten, farbige Schweregrade. Ähnlich wie OBD-Scanner-Apps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f7,#070f26);--panel:light-dark(#fff,#101b3d);--ink:light-dark(#0b1f4b,#e8ecf7);--mute:light-dark(#56627f,#9aa6c4);--line:light-dark(#dbe1ee,#22305a);--band:#0b1f4b;--acc:#e0115f;--hi:#e0115f;--mid:#e8590c;--lo:#3b5bdb;--ok:#1c7ed6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;margin:0}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+button{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 16px;cursor:pointer;font-weight:500}
+button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button.ghost{background:transparent;color:inherit;border-color:rgba(255,255,255,.35)}
+header{background:var(--band);color:#fff;padding:16px 16px 0}
+.wrap{max-width:1240px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.top h1{font-size:28px}
+.conn{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{display:inline-flex;align-items:center;gap:8px;font-size:14px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.12)}
+.dot{width:10px;height:10px;border-radius:50%;background:#8892b0}
+.dot.on{background:#4dabf7}.dot.demo{background:#fab005}
+.cars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.car{background:rgba(255,255,255,.08);border:2px solid transparent;border-radius:14px 14px 0 0;padding:12px 14px;text-align:left;color:#fff;min-height:64px;display:flex;gap:12px;align-items:center}
+.car[aria-pressed=true]{background:var(--bg);color:var(--ink)}
+.car svg{flex:none;width:64px;height:28px}
+.car b{display:block;font-family:"Red Hat Display";font-size:17px}
+.car small{opacity:.75;font-size:13px}
+main{padding:16px}
+.warn{background:light-dark(#fff4e6,#3a2508);border:1px solid #f08c00;border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:15px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.gauge{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px}
+.gauge svg{width:min(260px,70vw);height:auto}
+.gauge h2{font-size:clamp(24px,5vw,34px)}
+.gauge p{margin:0;color:var(--mute)}
+.actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi span{display:block;font-size:13px;color:var(--mute)}
+.kpi b{font-family:"Red Hat Display";font-size:30px;line-height:1.1}
+.kpi small{display:block;font-size:13px;color:var(--mute)}
+.sevbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line);margin:14px 0 6px}
+.sevbar i{display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.opts{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;font-size:15px}
+.opts label{display:flex;gap:8px;align-items:center;min-height:44px}
+.opts input{width:20px;height:20px;accent-color:var(--acc)}
+.tabs{display:flex;gap:4px;margin:22px 0 12px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;flex:none}
+.tabs button[aria-selected=true]{border-bottom-color:var(--acc);font-weight:700}
+.ecu{margin-bottom:18px}
+.ecuh{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:8px}
+.ecuh h3{font-size:20px}
+.ecuh small{color:var(--mute);font-size:13px}
+.tag{font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;border:1px solid currentColor;margin-left:6px;vertical-align:2px}
+.tag.exp{color:var(--mid)}
+.dtcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px}
+.dtc{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--c);border-radius:12px;padding:14px}
+.dtc header{all:unset;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.code{font-family:"Red Hat Display";font-weight:700;font-size:24px;letter-spacing:.02em}
+.sev{font-size:13px;font-weight:700;color:#fff;background:var(--c);border-radius:99px;padding:3px 10px}
+.dtc h4{margin:6px 0 4px;font-size:17px}
+.dtc p{margin:0 0 8px;font-size:15px;color:var(--mute)}
+.dtc .tip{color:var(--ink);font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;font-size:13px}
+.meta span{background:var(--bg);border-radius:6px;padding:2px 8px}
+.empty{color:var(--mute);font-size:15px;padding:10px 0}
+.none{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;color:var(--mute);font-size:15px}
+#log{background:#0b1220;color:#c5d1ea;border-radius:12px;padding:12px;font:13px/1.45 ui-monospace,Menlo,monospace;max-height:60vh;white-space:pre-wrap;overflow-y:auto}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.row input{flex:1 1 180px;font:16px ui-monospace,monospace;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 12px}
+.hist{display:grid;gap:8px}
+.hist button{text-align:left;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px}
+.help h3{margin:18px 0 6px;font-size:19px}.help p,.help li{font-size:15px;max-width:70ch}
+#prog{font-size:14px;color:var(--mute);min-height:22px}
+dialog{border:0;border-radius:16px;padding:20px;max-width:440px;width:calc(100% - 32px);background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(5,10,30,.6)}
+dialog h3{font-size:21px;margin-bottom:8px}
+dialog .row{justify-content:flex-end;margin:16px 0 0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--band);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="top">
+   <h1>Auto-Diag</h1>
+   <div class="conn">
+    <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
+    <button class="ghost" id="bConn">Adapter verbinden</button>
+    <button class="ghost" id="bDemo">Demo</button>
+   </div>
+  </div>
+  <div class="cars" id="cars"></div>
+ </div>
+</header>
+<main class="wrap">
+ <div class="warn" id="warn" hidden></div>
+ <section class="hero">
+  <div class="panel gauge">
+   <svg viewBox="0 0 200 130" id="ring" aria-hidden="true"></svg>
+   <h2 id="hTitle">Noch kein Scan</h2>
+   <p id="hSub">Fahrzeug wählen, Adapter verbinden, Scan starten.</p>
+   <div class="actions">
+    <button class="pri" id="bScan">Fehlerspeicher auslesen</button>
+    <button id="bClear">Fehler löschen</button>
+   </div>
+   <div id="prog" aria-live="polite"></div>
+  </div>
+  <div class="panel">
+   <div class="kpis" id="kpis"></div>
+   <div class="sevbar" id="sevbar"></div>
+   <div class="legend"><span><i style="background:var(--hi)"></i>Hoch: bald in die Werkstatt</span><span><i style="background:var(--mid)"></i>Mittel: beobachten</span><span><i style="background:var(--lo)"></i>Niedrig: Info</span></div>
+   <div class="opts">
+    <label><input type="checkbox" id="oExt" checked> Weitere Steuergeräte abfragen (experimentell)</label>
+   </div>
+  </div>
+ </section>
+
+ <nav class="tabs" role="tablist" id="tabs">
+  <button role="tab" data-t="res" aria-selected="true">Ergebnis</button>
+  <button role="tab" data-t="log">Protokoll</button>
+  <button role="tab" data-t="hist">Verlauf</button>
+  <button role="tab" data-t="help">Hilfe</button>
+ </nav>
+
+ <section id="t-res"></section>
+ <section id="t-log" hidden>
+  <div class="row"><button id="bCopyLog">Protokoll kopieren</button><button id="bCopyRep">Bericht für Claude kopieren</button><button id="bClrLog">Leeren</button></div>
+  <div class="row"><input id="iCmd" placeholder="Eigener Befehl, z. B. ATRV oder 0101" autocomplete="off" autocapitalize="characters"><button id="bSend">Senden</button><button id="bProbe">CAN-Adressen suchen</button></div>
+  <pre id="log"></pre>
+ </section>
+ <section id="t-hist" hidden><div class="hist" id="hist"></div></section>
+ <section id="t-help" class="help" hidden>
+  <h3>So geht es</h3>
+  <ol>
+   <li>Android-Handy mit Chrome nutzen. Web Bluetooth gibt es auf dem iPhone nicht, auch nicht in Chrome für iOS.</li>
+   <li>OBDLink CX in die OBD-Buchse stecken (beim CLK im Fußraum links unter dem Armaturenbrett, beim Kodiaq links unter dem Lenkrad).</li>
+   <li>Zündung an, Motor aus. Fahrzeug oben wählen, „Adapter verbinden“ tippen und den OBDLink im Chrome-Dialog auswählen. Das Pairing in den Android-Einstellungen ist nicht nötig.</li>
+   <li>„Fehlerspeicher auslesen“ tippen. Der Scan dauert 20 Sekunden bis 2 Minuten.</li>
+  </ol>
+  <h3>Was sicher funktioniert und was experimentell ist</h3>
+  <p><b>OBD2 (beide Autos):</b> gespeicherte (Mode 03), ausstehende (07) und permanente Fehler (0A) des Motors und meist des Getriebes, Warnlampe, Batteriespannung, Fahrgestellnummer. Das ist Standard und läuft mit jedem Benziner ab 2001.</p>
+  <p><b>Weitere Steuergeräte, experimentell:</b> Beim Kodiaq fragt die App ABS/ESC, Airbag, Kombiinstrument, Gateway, Bordnetz, Klima, Lenkung und Infotainment per UDS an (Dienst 19). Beim CLK nutzt Mercedes KWP2000; welche Steuergeräte über die OBD-Buchse per CAN erreichbar sind, hängt vom Baujahr ab. Ein CLK bis etwa 2005 spricht oft nur K-Line, dann liefert nur der OBD2-Teil Ergebnisse. „CAN-Adressen suchen“ im Protokoll-Tab findet heraus, welche Steuergeräte antworten.</p>
+  <h3>Was die App nicht tut</h3>
+  <p>Kein Codieren, kein Anlernen, keine Stellgliedtests. Einzige schreibende Funktion ist „Fehler löschen“ (OBD2 Mode 04), nur nach Bestätigung und nur bei stehendem Auto. Löschen setzt auch die Abgas-Bereitschaftstests zurück; kurz vor dem TÜV also nicht löschen.</p>
+  <h3>Wenn etwas nicht klappt</h3>
+  <p>Im Protokoll-Tab „Protokoll kopieren“ tippen und Claude schicken. Darin steht jede Anfrage und Antwort des Adapters.</p>
+ </section>
+</main>
+
+<dialog id="dlg"><h3 id="dT"></h3><div id="dB"></div><div class="row"><button id="dNo">Abbrechen</button><button class="pri" id="dYes">OK</button></div></dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- Fahrzeuge ---------- */
+const CARS={
+ clk:{name:'Mercedes CLK 240',sub:'A209 · M112 V6 · Benzin',order:['kwp','uds'],
+  ecus:[{name:'Motor (ME 2.8, KWP2000)',tx:'7E0',rx:'7E8'},{name:'Getriebe (722.6, KWP2000)',tx:'7E1',rx:'7E9'}]},
+ kodiaq:{name:'Skoda Kodiaq',sub:'MQB · CAN · UDS',order:['uds','kwp'],
+  ecus:[
+   {name:'01 Motorelektronik',tx:'7E0',rx:'7E8'},
+   {name:'02 Getriebe (DSG)',tx:'7E1',rx:'7E9'},
+   {name:'03 Bremsen / ABS / ESC',tx:'713',rx:'77D'},
+   {name:'08 Klimaanlage',tx:'746',rx:'7B0'},
+   {name:'09 Bordnetzsteuergerät',tx:'70E',rx:'778'},
+   {name:'15 Airbag',tx:'715',rx:'77F',airbag:true},
+   {name:'16 Lenksäulenelektronik',tx:'70C',rx:'776'},
+   {name:'17 Kombiinstrument',tx:'714',rx:'77E'},
+   {name:'19 Gateway',tx:'710',rx:'77A'},
+   {name:'44 Lenkhilfe',tx:'712',rx:'77C'},
+   {name:'5F Infotainment',tx:'773',rx:'7DD'}]}
+};
+const CAR_SVG='<svg viewBox="0 0 64 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20v-5l7-2 8-7h20l10 7 11 2 2 5h-5"/><path d="M16 20h-6M44 20H24"/><circle cx="13" cy="21" r="4"/><circle cx="51" cy="21" r="4"/></svg>';
+const SUV_SVG='<svg viewBox="0 0 64 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21v-8l5-1 6-8h28l9 8 9 2v7h-4"/><path d="M17 21h-6M45 21H23"/><circle cx="14" cy="21" r="4"/><circle cx="49" cy="21" r="4"/></svg>';
+
+/* ---------- Fehlercode-Wissen ---------- */
+// [Schwere 1-3, Titel, Erklärung / Tipp]
+const DB={
+P0010:[2,'Nockenwellenversteller Einlass Bank 1, Stromkreis','Magnetventil oder Kabel des Verstellers. Öl im Stecker ist beim M112 häufig.'],
+P0011:[2,'Nockenwelle Einlass Bank 1: Steuerzeit zu früh','Ölstand und Ölqualität prüfen, dann Verstellmagnet. Bei Kettenlängung Werkstatt.'],
+P0016:[3,'Kurbel- und Nockenwelle Bank 1 passen nicht zusammen','Kann auf gelängte Steuerkette deuten. Nicht ignorieren, Werkstatt.'],
+P0018:[3,'Kurbel- und Nockenwelle Bank 2 passen nicht zusammen','Wie P0016, Bank 2. Steuerkette prüfen lassen.'],
+P0020:[2,'Nockenwellenversteller Einlass Bank 2, Stromkreis','Magnetventil oder Kabel des Verstellers Bank 2.'],
+P0021:[2,'Nockenwelle Einlass Bank 2: Steuerzeit zu früh','Ölstand prüfen, dann Verstellmagnet Bank 2.'],
+P0087:[3,'Kraftstoffdruck im Rail zu niedrig','Kraftstofffilter, Pumpe oder Drucksensor. Leistungsverlust möglich.'],
+P0100:[2,'Luftmassenmesser, Stromkreis','Stecker und Kabel am Luftmassenmesser prüfen.'],
+P0101:[2,'Luftmassenmesser: Signal unplausibel','Oft verschmutzter Luftmassenmesser oder Falschluft hinter ihm.'],
+P0102:[2,'Luftmassenmesser: Signal zu niedrig','Stecker, Kabel oder Sensor defekt.'],
+P0103:[2,'Luftmassenmesser: Signal zu hoch','Stecker, Kabel oder Sensor defekt.'],
+P0110:[1,'Ansauglufttemperatur-Sensor, Stromkreis','Meist Stecker oder Sensor. Geringe Auswirkung.'],
+P0115:[2,'Kühlmitteltemperatur-Sensor, Stromkreis','Sensor oder Kabel. Kann Lüfter und Gemisch beeinflussen.'],
+P0116:[2,'Kühlmitteltemperatur-Sensor unplausibel','Sensor prüfen, auch Thermostat.'],
+P0125:[1,'Motor erreicht Betriebstemperatur zu spät','Häufig Thermostat hängt offen.'],
+P0128:[1,'Kühlmitteltemperatur unter Thermostat-Sollwert','Thermostat tauschen lassen, erhöht sonst Verbrauch.'],
+P0130:[1,'Lambdasonde vor Kat Bank 1, Stromkreis','Sonde oder Kabel.'],
+P0133:[1,'Lambdasonde vor Kat Bank 1 reagiert langsam','Sonde gealtert.'],
+P0135:[1,'Lambdasonde vor Kat Bank 1, Heizung','Sondenheizung oder Sicherung.'],
+P0141:[1,'Lambdasonde nach Kat Bank 1, Heizung','Sondenheizung defekt.'],
+P0155:[1,'Lambdasonde vor Kat Bank 2, Heizung','Sondenheizung defekt.'],
+P0161:[1,'Lambdasonde nach Kat Bank 2, Heizung','Sondenheizung defekt.'],
+P0170:[2,'Gemischadaption Bank 1 an der Grenze','Beim M112 sehr häufig: Falschluft (Ansaugkrümmer-Dichtungen, Kurbelgehäuse-Entlüftungsschläuche) oder Luftmassenmesser.'],
+P0171:[2,'Gemisch Bank 1 zu mager','Falschluft, Luftmassenmesser oder schwache Kraftstoffversorgung.'],
+P0172:[2,'Gemisch Bank 1 zu fett','Einspritzdüse, Druckregler oder Lambdasonde.'],
+P0173:[2,'Gemischadaption Bank 2 an der Grenze','Wie P0170 für Bank 2. Kommen beide zusammen, ist Falschluft oder der Luftmassenmesser sehr wahrscheinlich.'],
+P0174:[2,'Gemisch Bank 2 zu mager','Falschluft, Luftmassenmesser oder Kraftstoffversorgung.'],
+P0175:[2,'Gemisch Bank 2 zu fett','Einspritzdüse, Druckregler oder Lambdasonde.'],
+P0201:[2,'Einspritzdüse Zylinder 1, Stromkreis','Düse oder Kabel.'],
+P0234:[3,'Ladedruck zu hoch','Turbo-Regelung prüfen lassen. Nicht voll belasten.'],
+P0299:[2,'Ladedruck zu niedrig','Undichter Ladeluftschlauch, Wastegate/Steller oder Turbo.'],
+P0300:[3,'Zündaussetzer, mehrere Zylinder','Zündkerzen, Zündspulen, Falschluft. Bei blinkender Motorlampe sanft fahren: Gefahr für den Katalysator.'],
+P0301:[3,'Zündaussetzer Zylinder 1','Zündspule und Kerze Zylinder 1 prüfen, testweise Spule tauschen.'],
+P0302:[3,'Zündaussetzer Zylinder 2','Zündspule und Kerze Zylinder 2 prüfen.'],
+P0303:[3,'Zündaussetzer Zylinder 3','Zündspule und Kerze Zylinder 3 prüfen.'],
+P0304:[3,'Zündaussetzer Zylinder 4','Zündspule und Kerze Zylinder 4 prüfen.'],
+P0305:[3,'Zündaussetzer Zylinder 5','Zündspule und Kerze Zylinder 5 prüfen.'],
+P0306:[3,'Zündaussetzer Zylinder 6','Zündspule und Kerze Zylinder 6 prüfen.'],
+P0325:[2,'Klopfsensor 1, Stromkreis','Sensor oder Kabel. Motor nimmt Zündung zurück, weniger Leistung.'],
+P0330:[2,'Klopfsensor 2, Stromkreis','Sensor oder Kabel.'],
+P0335:[3,'Kurbelwellensensor, Stromkreis','Motor kann ausgehen oder nicht anspringen. Zeitnah beheben.'],
+P0340:[2,'Nockenwellensensor, Stromkreis','Sensor oder Kabel. Startprobleme möglich.'],
+P0400:[1,'Abgasrückführung, Durchfluss','AGR-Ventil verschmutzt.'],
+P0401:[1,'Abgasrückführung: Durchfluss zu gering','AGR-Ventil oder Leitung zugesetzt.'],
+P0410:[1,'Sekundärluftsystem','Beim M112 typisch: Sekundärluftpumpe oder Umschaltventil. Fahrbar, aber AU-relevant.'],
+P0411:[1,'Sekundärluftsystem: Durchfluss falsch','Pumpe, Ventil oder zugesetzte Kanäle.'],
+P0420:[2,'Katalysator Bank 1: Wirkung zu gering','Kat gealtert oder Lambdasonde hinter Kat. AU-relevant.'],
+P0430:[2,'Katalysator Bank 2: Wirkung zu gering','Kat gealtert oder Lambdasonde hinter Kat. AU-relevant.'],
+P0440:[1,'Tankentlüftung','Tankdeckel prüfen, dann Aktivkohlefilter-Ventil.'],
+P0441:[1,'Tankentlüftung: Durchfluss falsch','Tankentlüftungsventil prüfen.'],
+P0442:[1,'Tankentlüftung: kleines Leck','Tankdeckel-Dichtung, Schläuche.'],
+P0455:[1,'Tankentlüftung: großes Leck','Tankdeckel nicht richtig zu? Sonst Schlauch ab.'],
+P0456:[1,'Tankentlüftung: sehr kleines Leck','Meist Tankdeckel-Dichtung.'],
+P0500:[2,'Geschwindigkeitssignal','Raddrehzahl- oder Tachosignal fehlt. Getriebe und Tacho können betroffen sein.'],
+P0505:[1,'Leerlaufregelung','Drosselklappe reinigen, Falschluft prüfen.'],
+P0507:[1,'Leerlaufdrehzahl zu hoch','Falschluft oder Drosselklappe.'],
+P0562:[2,'Bordspannung zu niedrig','Batterie und Lichtmaschine prüfen.'],
+P0563:[2,'Bordspannung zu hoch','Laderegler der Lichtmaschine prüfen.'],
+P0600:[2,'Kommunikation Motorsteuergerät','Datenbus-Störung, Kabel oder Steuergerät.'],
+P0700:[2,'Getriebesteuerung meldet Fehler','Hinweis vom Getriebesteuergerät: dort steht der eigentliche Fehler.'],
+P0715:[2,'Turbinendrehzahl-Sensor Getriebe','Beim 722.6 oft Kabelbaum/Stecker (Ölaustritt am Steckerhülse).'],
+P0730:[3,'Falsche Übersetzung im Getriebe','Getriebe rutscht oder Gangfehler. Werkstatt.'],
+P0741:[2,'Wandlerüberbrückung','Wandlerkupplung oder Ölzustand.'],
+P0750:[2,'Schaltmagnet A','Magnetventil oder Kabel im Getriebe.'],
+P2002:[2,'Partikelfilter: Wirkung zu gering','Diesel: Rußfilter prüfen lassen.'],
+P2015:[2,'Saugrohrklappe: Sensor unplausibel','Bei VAG-Motoren häufig Klappenmechanik im Ansaugkrümmer.'],
+P2096:[2,'Gemisch nach Kat zu mager','Lambdasonde hinter Kat oder Abgasleck.'],
+P2097:[2,'Gemisch nach Kat zu fett','Lambdasonde hinter Kat oder Kat.'],
+P2177:[2,'Gemisch Bank 1 im Teillastbereich zu mager','Falschluft oder Luftmassenmesser.'],
+P2187:[2,'Gemisch Bank 1 im Leerlauf zu mager','Falschluft, oft Kurbelgehäuse-Entlüftung.'],
+P2188:[2,'Gemisch Bank 1 im Leerlauf zu fett','Einspritzdüse oder Tankentlüftung.'],
+U0001:[2,'Antriebs-CAN gestört','Kabel, Stecker oder ein Steuergerät stört den Bus.'],
+U0100:[2,'Keine Kommunikation mit Motorsteuergerät','Spannungsversorgung oder Bus-Kabel. Tritt auch nach Batterie-Abklemmen auf.'],
+U0101:[2,'Keine Kommunikation mit Getriebesteuergerät','Spannungsversorgung oder Bus-Kabel.'],
+U0121:[2,'Keine Kommunikation mit ABS/ESP','Oft nach Unterspannung gespeichert. Wenn ABS-Lampe an: Werkstatt.'],
+U0140:[1,'Keine Kommunikation mit Bordnetzsteuergerät','Häufig nach Unterspannung oder Batteriewechsel.'],
+U0151:[3,'Keine Kommunikation mit Airbag-Steuergerät','Airbag-Lampe prüfen. Wenn sie leuchtet: Werkstatt.'],
+U0155:[1,'Keine Kommunikation mit Kombiinstrument','Oft Unterspannung beim Start.'],
+U0164:[1,'Keine Kommunikation mit Klimasteuergerät','Oft Unterspannung.'],
+U0415:[2,'Ungültige Daten vom ABS/ESP','Folgefehler. Fehlerspeicher des ABS prüfen.']
+};
+const AREA={
+ P:['Antrieb',{'0':'Kraftstoff, Luft, Abgas','1':'Kraftstoff- und Luftzumessung','2':'Kraftstoff- und Luftzumessung, Einspritzung','3':'Zündung, Zündaussetzer','4':'Abgasreinigung','5':'Geschwindigkeit, Leerlauf, Eingänge','6':'Steuergerät, Ausgänge','7':'Getriebe','8':'Getriebe','9':'Getriebe','A':'Hybridantrieb','B':'Hybridantrieb','C':'Hybridantrieb'}],
+ C:['Fahrwerk (ABS, ESP, Lenkung)'],B:['Karosserie (Airbag, Komfort, Licht)'],U:['Datenbus und Kommunikation']
+};
+function describe(code,ecu){
+ const base=code.slice(0,5),d=DB[base];
+ if(d)return{sev:ecu&&ecu.airbag?3:d[0],title:d[1],tip:d[2]};
+ const L=code[0],a=AREA[L],own=code[1]==='1'||code[1]==='3'||(L==='P'&&code[1]==='2'&&false);
+ let area=a[0];if(L==='P'&&a[1][code[2]])area=a[1][code[2]];
+ let sev=2;
+ if(L==='P'&&code[2]==='3')sev=3;
+ if(L==='P'&&code[2]==='4')sev=1;
+ if(L==='B'&&/^B00/.test(code))sev=3;
+ if(L==='U')sev=1;
+ if(ecu&&ecu.airbag)sev=3;
+ return{sev,title:`${own?'Herstellerspezifisch: ':''}${area}`,tip:own?'Herstellercode. Für die genaue Bedeutung den Code mit Fahrzeug suchen oder Claude fragen.':'Kein Klartext hinterlegt. Bereich siehe Titel.'};
+}
+const SEV={3:['Hoch','var(--hi)'],2:['Mittel','var(--mid)'],1:['Niedrig','var(--lo)']};
+
+/* ---------- Zustand ---------- */
+const st={car:LS.get('ad.car','clk'),conn:false,demo:false,busy:false,proto:null,res:LS.get('ad.last',{})};
+let logTxt='';
+function log(s){logTxt+=s+'\n';const el=$('#log');el.textContent=logTxt.slice(-60000);el.scrollTop=el.scrollHeight}
+function toast(s){const t=$('#toast');t.textContent=s;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),2600)}
+function prog(s){$('#prog').textContent=s||''}
+function ask(title,html,yes='OK'){return new Promise(res=>{const d=$('#dlg');$('#dT').textContent=title;$('#dB').innerHTML=html;$('#dYes').textContent=yes;
+ const done=v=>{d.close();$('#dYes').onclick=$('#dNo').onclick=null;res(v)};$('#dYes').onclick=()=>done(true);$('#dNo').onclick=()=>done(false);d.oncancel=()=>done(false);d.showModal()})}
+
+/* ---------- Bluetooth (OBDLink CX: FFF0 / FFF1 notify / FFF2 write) ---------- */
+const U=s=>`0000${s}-0000-1000-8000-00805f9b34fb`;
+const SVCS=[U('fff0'),U('ffe0'),'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+const BLE={dev:null,tx:null,buf:'',waiter:null,q:Promise.resolve(),dec:new TextDecoder(),enc:new TextEncoder(),
+ async connect(){
+  this.dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVCS[0]]},{namePrefix:'OBDLink'},{services:[SVCS[1]]},{namePrefix:'OBD'}],optionalServices:SVCS});
+  this.dev.addEventListener('gattserverdisconnected',()=>{st.conn=false;ui();toast('Adapter getrennt');log('# Verbindung getrennt')});
+  const srv=await this.dev.gatt.connect();let svc=null;
+  for(const u of SVCS){try{svc=await srv.getPrimaryService(u);break}catch(e){}}
+  if(!svc)throw new Error('Adapter hat keinen bekannten Datendienst');
+  const ch=await svc.getCharacteristics();let rx=null,tx=null;
+  for(const c of ch){const u=c.uuid;if(u===U('fff1'))rx=c;if(u===U('fff2'))tx=c}
+  for(const c of ch){if(!rx&&(c.properties.notify||c.properties.indicate))rx=c;if(!tx&&(c.properties.write||c.properties.writeWithoutResponse))tx=c}
+  if(!rx||!tx)throw new Error('Lese-/Schreibkanal nicht gefunden');
+  this.tx=tx;await rx.startNotifications();
+  rx.addEventListener('characteristicvaluechanged',e=>this.onData(e.target.value));
+  log(`# Verbunden mit ${this.dev.name||'Adapter'} (Dienst ${svc.uuid.slice(4,8)})`);
+ },
+ disconnect(){try{this.dev&&this.dev.gatt.disconnect()}catch(e){}},
+ onData(v){this.buf+=this.dec.decode(v);const i=this.buf.indexOf('>');if(i>=0&&this.waiter){const r=this.buf.slice(0,i);this.buf=this.buf.slice(i+1);const w=this.waiter;this.waiter=null;w(r)}},
+ async write(s){const b=this.enc.encode(s);for(let i=0;i<b.length;i+=20){const p=b.slice(i,i+20);if(this.tx.properties.write)await this.tx.writeValueWithResponse(p);else await this.tx.writeValueWithoutResponse(p)}},
+ cmd(c,ms=4000){const p=this.q.then(()=>this.run(c,ms));this.q=p.catch(()=>{});return p},
+ run(c,ms){return new Promise((res,rej)=>{this.buf='';const t=setTimeout(()=>{this.waiter=null;res('TIMEOUT')},ms);
+  this.waiter=r=>{clearTimeout(t);res(r)};this.write(c+'\r').catch(e=>{clearTimeout(t);this.waiter=null;rej(e)})})}
+};
+async function cmd(c,ms){const r=await BLE.cmd(c,ms);const clean=r.replace(/\r/g,'\n').split('\n').map(x=>x.trim()).filter(Boolean);log(`> ${c}\n${clean.map(x=>'  '+x).join('\n')||'  (leer)'}`);return clean}
+
+/* ---------- Antworten zerlegen ---------- */
+const isCan=p=>p>=6&&p<=9;
+const ERR=/NO DATA|UNABLE|CAN ERROR|BUS INIT|BUS ERROR|ERROR|STOPPED|TIMEOUT|^\?$|BUFFER FULL|FB ERROR|DATA ERROR/;
+function parse(lines,proto){
+ const out=[],cur={};
+ for(const l of lines){
+  if(/SEARCHING|^OK$/.test(l)||ERR.test(l))continue;
+  const t=l.split(/\s+/);if(!t.every(x=>/^[0-9A-F]+$/i.test(x)))continue;
+  if(isCan(proto)){
+   let hdr,rest;
+   if(t[0].length===3){hdr=t[0];rest=t.slice(1)}else if(t.length>5&&(proto===7||proto===9)){hdr=t.slice(0,4).join('');rest=t.slice(4)}else continue;
+   const b=rest.map(x=>parseInt(x,16)),pci=b[0],ty=pci>>4;
+   if(ty===0)out.push({hdr,data:b.slice(1,1+(pci&15))});
+   else if(ty===1){cur[hdr]={len:((pci&15)<<8)|b[1],data:b.slice(2)}}
+   else if(ty===2&&cur[hdr]){cur[hdr].data.push(...b.slice(1));if(cur[hdr].data.length>=cur[hdr].len){out.push({hdr,data:cur[hdr].data.slice(0,cur[hdr].len)});delete cur[hdr]}}
+  }else{
+   const b=t.map(x=>parseInt(x,16));if(b.length<5)continue;
+   out.push({hdr:t[2],data:b.slice(3,-1)});
+  }
+ }
+ for(const h in cur)out.push({hdr:h,data:cur[h].data});
+ return out;
+}
+const hx=n=>n.toString(16).toUpperCase().padStart(2,'0');
+function dtc2(a,b){return 'PCBU'[a>>6]+((a>>4)&3)+hx(a&15)[1]+hx(b)}
+const OBD_ECU={'7E8':'Motor','7E9':'Getriebe','7EA':'Steuergerät 7EA','7EB':'Steuergerät 7EB','10':'Motor','18':'Getriebe','11':'Motor (2)','28':'Bremsen/ABS'};
+
+/* ---------- Scan ---------- */
+async function init(){
+ prog('Adapter wird vorbereitet …');
+ await cmd('ATZ',3000);await sleep(300);
+ for(const c of['ATE0','ATL0','ATS1','ATH1','ATAT1','ATSP0'])await cmd(c);
+ const info=(await cmd('STI')).join(' ');
+ const v=(await cmd('ATRV')).join(' ');
+ prog('Verbinde mit dem Fahrzeug, das kann 10 Sekunden dauern …');
+ const r=await cmd('0100',15000);
+ const dp=(await cmd('ATDPN')).join('').replace(/[^0-9A-F]/gi,'');
+ st.proto=parseInt(dp.slice(-1),16)||0;
+ const ok=r.some(l=>/41 00|4100/.test(l));
+ return{ok,adapter:info,volt:parseFloat(v)||null,proto:st.proto,raw:r};
+}
+const PROTO={1:'J1850 PWM',2:'J1850 VPW',3:'K-Line ISO 9141',4:'K-Line KWP2000',5:'K-Line KWP2000',6:'CAN 500k',7:'CAN 29 Bit',8:'CAN 250k',9:'CAN 29 Bit 250k'};
+
+async function readObd(res){
+ const can=isCan(st.proto),ecus={};
+ const add=(hdr,code,status)=>{const n=OBD_ECU[hdr]||('Steuergerät '+hdr);const e=ecus[n]||(ecus[n]={name:n+' (OBD2)',src:'OBD2',ok:true,dtcs:[]});
+  const f=e.dtcs.find(x=>x.code===code);if(f){if(!f.status.includes(status))f.status.push(status)}else e.dtcs.push({code,status:[status]})};
+ for(const[m,s,lbl]of[['03','gespeichert','gespeicherte'],['07','ausstehend','ausstehende'],['0A','permanent','permanente']]){
+  prog(`Lese ${lbl} OBD2-Fehler …`);
+  const msgs=parse(await cmd(m,8000),st.proto);
+  for(const g of msgs){if(g.data[0]!==(0x40|parseInt(m,16)))continue;
+   if(!ecus[OBD_ECU[g.hdr]||('Steuergerät '+g.hdr)]){const n=OBD_ECU[g.hdr]||('Steuergerät '+g.hdr);ecus[n]={name:n+' (OBD2)',src:'OBD2',ok:true,dtcs:[]}}
+   const d=g.data.slice(can?2:1);
+   for(let i=0;i+1<d.length;i+=2){if(d[i]||d[i+1])add(g.hdr,dtc2(d[i],d[i+1]),s)}}
+ }
+ prog('Lese Motorstatus …');
+ const m1=parse(await cmd('0101'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===1);
+ if(m1){res.mil=!!(m1.data[2]&0x80);res.milCount=m1.data[2]&0x7f}
+ const vin=parse(await cmd('0902',8000),st.proto).filter(g=>g.data[0]===0x49&&g.data[1]===2);
+ const s=vin.map(g=>g.data.slice(3)).flat().filter(c=>c>=0x30&&c<=0x5a).map(c=>String.fromCharCode(c)).join('');
+ if(s.length>=17)res.vin=s.slice(-17);
+ if(!Object.keys(ecus).length)ecus['Motor']={name:'Motor (OBD2)',src:'OBD2',ok:true,dtcs:[]};
+ res.ecus.push(...Object.values(ecus));
+}
+
+async function readUdsEcu(e,order){
+ await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1');
+ let reason='keine Antwort';
+ for(const p of order){
+  const r=await cmd(p==='uds'?'19020D':'1802FF00',6000);
+  const msgs=parse(r,st.proto).filter(g=>!(g.data[0]===0x7F&&g.data[2]===0x78));
+  const pos=msgs.find(g=>g.data[0]===(p==='uds'?0x59:0x58));
+  if(pos){const d=pos.data,dtcs=[];
+   if(p==='uds'){for(let i=3;i+3<d.length;i+=4){const code=dtc2(d[i],d[i+1])+'-'+hx(d[i+2]),s=d[i+3],stt=[];
+     if(s&1)stt.push('aktiv');if(s&8)stt.push('gespeichert');if(s&4)stt.push('ausstehend');if(!stt.length)stt.push('Status '+hx(s));dtcs.push({code,status:stt,raw:hx(s)})}}
+   else{for(let i=2;i+2<d.length;i+=3){const code=dtc2(d[i],d[i+1]);dtcs.push({code,status:['gespeichert'],raw:hx(d[i+2])})}}
+   return{ok:true,proto:p.toUpperCase(),dtcs}}
+  const neg=msgs.find(g=>g.data[0]===0x7F);if(neg)reason='lehnt Anfrage ab (Code '+hx(neg.data[2])+')';
+ }
+ return{ok:false,reason,dtcs:[]};
+}
+async function readExt(res){
+ const car=CARS[st.car];let forced=false;
+ if(!isCan(st.proto)){log('# Fahrzeug antwortet nicht per CAN, versuche CAN 11 Bit 500k');await cmd('ATSP6');st.proto=6;forced=true}
+ await cmd('ATST96');
+ let i=0;
+ for(const e of car.ecus){i++;prog(`Steuergerät ${i}/${car.ecus.length}: ${e.name} …`);
+  if(!st.busy)break;
+  const r=await readUdsEcu(e,car.order);
+  res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
+ }
+ await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
+ if(forced){await cmd('ATSP0');await cmd('0100',15000)}
+}
+
+async function scan(){
+ if(st.demo){return demo()}
+ if(!st.conn){toast('Erst den Adapter verbinden');return}
+ st.busy=true;ui();
+ const res={car:st.car,time:Date.now(),ecus:[]};
+ try{
+  const i=await init();Object.assign(res,{volt:i.volt,proto:PROTO[i.proto]||'unbekannt',adapter:i.adapter});
+  if(!i.ok){prog('');await ask('Keine Antwort vom Auto',`<p>Der Adapter erreicht kein Steuergerät. Zündung an? Stecker fest? Antwort: <code>${esc(i.raw.join(' '))}</code></p>`);return}
+  await readObd(res);
+  if($('#oExt').checked)await readExt(res);
+  st.res[st.car]=res;LS.set('ad.last',st.res);
+  const h=LS.get('ad.hist',[]);h.unshift(res);LS.set('ad.hist',h.slice(0,30));
+  prog('Fertig.');render();renderHist();
+ }catch(e){log('# Fehler: '+e.message);prog('Abgebrochen: '+e.message)}
+ finally{st.busy=false;ui()}
+}
+
+async function clearDtc(){
+ if(st.demo){if(await ask('Fehler löschen (Demo)','<p>Im Demo-Modus wird nur die Anzeige geleert.</p>','Leeren')){const r=st.res[st.car];if(r)r.ecus.forEach(e=>{if(e.src==='OBD2')e.dtcs=[]});render()}return}
+ if(!st.conn)return toast('Erst den Adapter verbinden');
+ const ok=await ask('Motor-Fehlerspeicher löschen?',`<p>Löscht per OBD2 Mode 04 die Fehler des Motorsteuergeräts und schaltet die Motorlampe aus.</p><ul><li>Auto steht, Motor aus, Zündung an.</li><li>Auch die Bereitschaftstests für die Abgasuntersuchung werden zurückgesetzt. Kurz vor dem TÜV nicht löschen.</li><li>Ein echter Defekt kommt wieder.</li></ul>`,'Jetzt löschen');
+ if(!ok)return;
+ st.busy=true;ui();
+ try{
+  const sp=parse(await cmd('010D'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0D);
+  if(sp&&sp.data[2]>0){toast('Fahrzeug fährt. Löschen abgebrochen.');return}
+  const r=await cmd('04',8000);
+  if(r.some(l=>/(^|\s)44(\s|$)/.test(l)))toast('Fehlerspeicher gelöscht');else toast('Löschen nicht bestätigt, siehe Protokoll');
+ }catch(e){toast('Fehler: '+e.message)}
+ finally{st.busy=false;ui()}
+ scan();
+}
+
+async function probe(){
+ if(!st.conn)return toast('Erst den Adapter verbinden');
+ const ok=await ask('CAN-Adressen suchen?','<p>Sendet an jede Diagnose-Adresse 700 bis 7F7 eine harmlose „Tester anwesend“-Anfrage und notiert, wer antwortet. Dauert etwa 2 Minuten.</p><p><b>Nur im Stand, Motor aus, Zündung an.</b></p>','Suchen');
+ if(!ok)return;
+ st.busy=true;ui();const found=[];
+ try{
+  await cmd('ATSP6');st.proto=6;await cmd('ATCRA');await cmd('ATST10');
+  for(let id=0x700;id<=0x7F7&&st.busy;id++){if(id===0x7DF)continue;
+   prog(`Prüfe ${id.toString(16).toUpperCase()} …`);
+   await cmd('ATSH'+id.toString(16).toUpperCase());
+   const m=parse(await cmd('3E00',1500),6);
+   for(const g of m)found.push(`${id.toString(16).toUpperCase()} → ${g.hdr}: ${g.data.map(hx).join(' ')}`);
+  }
+  await cmd('ATST32');await cmd('ATSH7DF');await cmd('ATSP0');
+  log('# Gefundene Steuergeräte (Anfrage → Antwort):\n'+(found.join('\n')||'  keine'));
+  prog(`${found.length} Antworten gefunden, siehe Protokoll.`);
+ }catch(e){prog('Abgebrochen: '+e.message)}
+ finally{st.busy=false;ui()}
+}
+
+/* ---------- Demo ---------- */
+function demo(){
+ const t=Date.now();
+ const D={
+  clk:{car:'clk',time:t,demo:true,volt:12.4,mil:true,milCount:3,proto:PROTO[5],vin:'WDB2093611F000000',ecus:[
+   {name:'Motor (OBD2)',src:'OBD2',ok:true,dtcs:[{code:'P0170',status:['gespeichert','permanent']},{code:'P0173',status:['gespeichert']},{code:'P0410',status:['ausstehend']}]},
+   {name:'Motor (ME 2.8, KWP2000)',src:'KWP',exp:true,ok:true,dtcs:[{code:'P0170',status:['gespeichert'],raw:'E0'},{code:'P0173',status:['gespeichert'],raw:'E0'},{code:'P1580',status:['gespeichert'],raw:'60'}]},
+   {name:'Getriebe (722.6, KWP2000)',src:'',exp:true,ok:false,reason:'keine Antwort',dtcs:[]}]},
+  kodiaq:{car:'kodiaq',time:t,demo:true,volt:12.6,mil:false,milCount:0,proto:PROTO[6],vin:'TMBJJ7NS0J8000000',ecus:[
+   {name:'Motor (OBD2)',src:'OBD2',ok:true,dtcs:[{code:'P0299',status:['ausstehend']}]},
+   {name:'01 Motorelektronik',src:'UDS',exp:true,ok:true,dtcs:[{code:'P0299-00',status:['ausstehend'],raw:'24'}]},
+   {name:'02 Getriebe (DSG)',src:'UDS',exp:true,ok:true,dtcs:[]},
+   {name:'03 Bremsen / ABS / ESC',src:'UDS',exp:true,ok:true,dtcs:[{code:'C10A9-14',status:['gespeichert'],raw:'28'}]},
+   {name:'09 Bordnetzsteuergerät',src:'UDS',exp:true,ok:true,dtcs:[{code:'B1468-15',status:['gespeichert'],raw:'28'}]},
+   {name:'15 Airbag',src:'UDS',exp:true,ok:true,airbag:true,dtcs:[]},
+   {name:'17 Kombiinstrument',src:'UDS',exp:true,ok:true,dtcs:[{code:'U0121-00',status:['gespeichert'],raw:'28'}]},
+   {name:'19 Gateway',src:'UDS',exp:true,ok:true,dtcs:[]},
+   {name:'5F Infotainment',src:'',exp:true,ok:false,reason:'keine Antwort',dtcs:[]}]}
+ };
+ st.res[st.car]=D[st.car];prog('Demo-Daten geladen.');render();
+}
+
+/* ---------- Darstellung ---------- */
+function all(r){const out=[];(r?.ecus||[]).forEach(e=>e.dtcs.forEach(d=>out.push({...d,ecu:e,...describe(d.code,e)})));return out}
+function render(){
+ const r=st.res[st.car],L=all(r);
+ const n={3:0,2:0,1:0};L.forEach(d=>n[d.sev]++);
+ const tot=L.length,top=n[3]?3:n[2]?2:n[1]?1:0;
+ const col=top?SEV[top][1]:'var(--ok)';
+ const frac=r?Math.min(1,tot/8):0;
+ const a=Math.PI*(1-frac),x=100+80*Math.cos(a),y=110-80*Math.sin(a);
+ $('#ring').innerHTML=`<path d="M20 110 A80 80 0 0 1 180 110" fill="none" stroke="var(--line)" stroke-width="16" stroke-linecap="round"/>`+
+  (r&&tot?`<path d="M20 110 A80 80 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}" fill="none" stroke="${col}" stroke-width="16" stroke-linecap="round"/>`:'')+
+  `<text x="100" y="100" text-anchor="middle" font-family="Red Hat Display" font-weight="700" font-size="46" fill="${r?col:'var(--mute)'}">${r?tot:'–'}</text>`+
+  `<text x="100" y="124" text-anchor="middle" font-size="13" fill="var(--mute)">${r?(tot===1?'Fehlereintrag':'Fehlereinträge'):'noch nicht gelesen'}</text>`;
+ const car=CARS[st.car];
+ if(!r){$('#hTitle').textContent='Noch kein Scan';$('#hSub').textContent=`${car.name}: Adapter verbinden und Fehlerspeicher auslesen, oder „Demo“ antippen.`}
+ else{$('#hTitle').textContent=!tot?'Keine Fehler gespeichert':n[3]?`${n[3]} ${n[3]>1?'Fehler':'Fehler'} mit hoher Priorität`:'Nur leichte bis mittlere Fehler';
+  $('#hSub').textContent=`${r.demo?'Demo-Daten · ':''}${new Date(r.time).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})}`}
+ const reach=r?r.ecus.filter(e=>e.ok).length:0;
+ const K=[
+  ['Motorlampe',r?.mil==null?'–':r.mil?'An':'Aus',r?.mil?`${r.milCount} Fehler laut Motorsteuergerät`:'OBD2 Mode 01'],
+  ['Batterie',r?.volt?r.volt.toFixed(1).replace('.',',')+' V':'–',r?.volt?(r.volt<12.2?'schwach, laden':'in Ordnung'):'am Adapter gemessen'],
+  ['Steuergeräte',r?`${reach}/${r.ecus.length}`:'–','haben geantwortet'],
+  ['Protokoll',r?.proto?r.proto.split(' (')[0]:'–',r?.vin?`FIN ${r.vin}`:'Fahrzeugbus']
+ ];
+ $('#kpis').innerHTML=K.map(k=>`<div class="kpi"><span>${esc(k[0])}</span><b ${k[0]==='Motorlampe'&&r?.mil?'style="color:var(--hi)"':''}>${esc(k[1])}</b><small>${esc(k[2])}</small></div>`).join('');
+ $('#sevbar').innerHTML=tot?[3,2,1].map(s=>`<i style="width:${n[s]/tot*100}%;background:${SEV[s][1]}"></i>`).join(''):'';
+ const el=$('#t-res');
+ if(!r){el.innerHTML=`<p class="empty">Noch keine Daten für ${esc(car.name)}.</p>`;return}
+ el.innerHTML=r.ecus.map(e=>{
+  const ds=L.filter(d=>d.ecu===e).sort((a,b)=>b.sev-a.sev);
+  return`<div class="ecu"><div class="ecuh"><h3>${esc(e.name)}${e.exp?'<span class="tag exp">experimentell</span>':''}</h3><small>${e.ok?esc(e.src)+' · '+ds.length+' Einträge':'nicht erreicht: '+esc(e.reason||'')}</small></div>`+
+   (!e.ok?`<div class="none">Keine Antwort. Bei diesem Baujahr eventuell nicht über die OBD-Buchse erreichbar.</div>`:!ds.length?`<div class="none">Keine Fehler gespeichert.</div>`:
+   `<div class="dtcs">${ds.map(d=>`<article class="dtc" style="--c:${SEV[d.sev][1]}"><header><span class="code">${esc(d.code)}</span><span class="sev">${SEV[d.sev][0]}</span></header><h4>${esc(d.title)}</h4><p class="tip">${esc(d.tip)}</p><div class="meta">${d.status.map(s=>`<span>${esc(s)}</span>`).join('')}${d.raw?`<span>Status ${esc(d.raw)}</span>`:''}</div></article>`).join('')}</div>`)+'</div>'}).join('')+
+  (r.demo?'<p class="empty">Beispieldaten, nicht von deinem Auto.</p>':'');
+}
+function renderHist(){
+ const h=LS.get('ad.hist',[]).filter(x=>x.car===st.car);
+ $('#hist').innerHTML=h.length?h.map((x,i)=>`<button data-i="${i}"><span>${esc(new Date(x.time).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'}))}</span><span>${all(x).length} Einträge</span></button>`).join(''):'<p class="empty">Noch keine echten Scans gespeichert.</p>';
+ $('#hist').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.res[st.car]=h[+b.dataset.i];render();tab('res')};
+}
+function ui(){
+ $('#cars').innerHTML=Object.entries(CARS).map(([k,c])=>`<button class="car" data-k="${k}" aria-pressed="${k===st.car}">${k==='clk'?CAR_SVG:SUV_SVG}<span><b>${esc(c.name)}</b><small>${esc(c.sub)}</small></span></button>`).join('');
+ $('#dot').className='dot'+(st.conn?' on':st.demo?' demo':'');
+ $('#stat').textContent=st.busy?'Arbeitet …':st.conn?(BLE.dev?.name||'Verbunden'):st.demo?'Demo-Modus':'Nicht verbunden';
+ $('#bConn').textContent=st.conn?'Trennen':'Adapter verbinden';
+ $('#bDemo').textContent=st.demo?'Demo aus':'Demo';
+ $('#bScan').textContent=st.busy?'Abbrechen':'Fehlerspeicher auslesen';
+ for(const b of['#bClear','#bConn','#bDemo','#bSend','#bProbe'])$(b).disabled=st.busy;
+}
+function tab(t){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));['res','log','hist','help'].forEach(x=>$('#t-'+x).hidden=x!==t)}
+function report(){
+ const r=st.res[st.car];if(!r)return'Kein Scan vorhanden.';
+ return[`Auto-Diag Bericht: ${CARS[r.car].name}${r.demo?' (DEMO)':''}`,`Zeit: ${new Date(r.time).toLocaleString('de-DE')}`,`Protokoll: ${r.proto||'-'} · Batterie: ${r.volt||'-'} V · MIL: ${r.mil?'an':'aus'} · FIN: ${r.vin||'-'}`,
+  ...r.ecus.map(e=>`\n[${e.name}] ${e.ok?e.src:'nicht erreicht: '+(e.reason||'')}\n`+e.dtcs.map(d=>{const x=describe(d.code,e);return`  ${d.code} (${d.status.join(', ')}${d.raw?', '+d.raw:''}) ${SEV[x.sev][0]}: ${x.title}`}).join('\n'))].join('\n');
+}
+async function copy(s,msg){try{await navigator.clipboard.writeText(s);toast(msg)}catch(e){toast('Kopieren nicht erlaubt')}}
+
+/* ---------- Ereignisse ---------- */
+$('#cars').onclick=e=>{const b=e.target.closest('.car');if(!b||st.busy)return;st.car=b.dataset.k;LS.set('ad.car',st.car);ui();render();renderHist()};
+$('#bConn').onclick=async()=>{
+ if(st.conn){BLE.disconnect();st.conn=false;ui();return}
+ if(!navigator.bluetooth)return ask('Bluetooth hier nicht verfügbar','<p>Web Bluetooth läuft nur in Chrome auf Android (oder Chrome/Edge am Computer). Auf dem iPhone geht es nicht. Bis dahin: „Demo“ antippen.</p>');
+ try{await BLE.connect();st.conn=true;st.demo=false;toast('Adapter verbunden')}
+ catch(e){log('# Verbindung fehlgeschlagen: '+e.message);if(e.name!=='NotFoundError')ask('Verbindung fehlgeschlagen',`<p>${esc(e.message)}</p><p>Wenn hier „not allowed“ oder „permissions policy“ steht, blockiert diese Ansicht Bluetooth: öffne die App direkt im Chrome-Browser.</p>`)}
+ ui();
+};
+$('#bDemo').onclick=()=>{st.demo=!st.demo;if(st.demo){if(st.conn){BLE.disconnect();st.conn=false}demo()}else{prog('')}ui()};
+$('#bScan').onclick=()=>{if(st.busy){st.busy=false;prog('Wird nach dem laufenden Schritt abgebrochen …');return}scan()};
+$('#bClear').onclick=clearDtc;
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
+$('#bCopyLog').onclick=()=>copy(logTxt||'(leer)','Protokoll kopiert');
+$('#bCopyRep').onclick=()=>copy(report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-20000),'Bericht kopiert');
+$('#bClrLog').onclick=()=>{logTxt='';$('#log').textContent=''};
+$('#bProbe').onclick=probe;
+const sendRaw=async()=>{const c=$('#iCmd').value.trim().toUpperCase();if(!c)return;if(!st.conn)return toast('Erst den Adapter verbinden');
+ if(/^0?4$|^14|^2E|^3[01B]|^2F|^ATPP|^STP?S/.test(c.replace(/\s/g,''))&&!await ask('Schreibender Befehl?','<p>Dieser Befehl kann etwas im Fahrzeug oder Adapter verändern. Wirklich senden?</p>','Senden'))return;
+ await cmd(c,8000);$('#iCmd').value=''};
+$('#bSend').onclick=sendRaw;$('#iCmd').onkeydown=e=>{if(e.key==='Enter')sendRaw()};
+
+/* ---------- Start ---------- */
+const w=[];
+if(!navigator.bluetooth)w.push('Dieser Browser kann kein Web Bluetooth. Die Verbindung zum Adapter klappt nur mit Chrome auf Android. Der Demo-Modus geht überall.');
+else{try{if(document.featurePolicy&&!document.featurePolicy.allowsFeature('bluetooth'))w.push('Diese Ansicht blockiert Bluetooth. Öffne die App direkt in Chrome, um den Adapter zu verbinden. Der Demo-Modus geht auch hier.')}catch(e){}}
+if(w.length){$('#warn').hidden=false;$('#warn').textContent=w.join(' ')}
+ui();render();renderHist();
+}
+</script>
+</body>
+</html>
