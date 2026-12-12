@@ -66,6 +66,8 @@ main{padding:16px}
 .ecuh{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:8px}
 .ecuh h3{font-size:20px}
 .ecuh small{color:var(--mute);font-size:13px}
+.ecuh .r{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ecuh button{min-height:40px;font-size:14px;padding:0 12px}
 .tag{font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;border:1px solid currentColor;margin-left:6px;vertical-align:2px}
 .tag.exp{color:var(--mid)}
 .dtcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px}
@@ -119,7 +121,7 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
    <p id="hSub">Fahrzeug wählen, Adapter verbinden, Scan starten.</p>
    <div class="actions">
     <button class="pri" id="bScan">Fehlerspeicher auslesen</button>
-    <button id="bClear">Fehler löschen</button>
+    <button id="bClear">Motor-Fehler löschen</button>
    </div>
    <div id="prog" aria-live="polite"></div>
   </div>
@@ -161,7 +163,7 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
   <p><b>OBD2 (beide Autos):</b> gespeicherte (Mode 03), ausstehende (07) und permanente Fehler (0A) des Motors und meist des Getriebes, Warnlampe, Batteriespannung, Fahrgestellnummer. Das ist Standard und läuft mit jedem Benziner ab 2001.</p>
   <p><b>Weitere Steuergeräte, experimentell:</b> Beim Kodiaq fragt die App ABS/ESC, Airbag, Kombiinstrument, Gateway, Bordnetz, Klima, Lenkung und Infotainment per UDS an (Dienst 19). Beim CLK nutzt Mercedes KWP2000; welche Steuergeräte über die OBD-Buchse per CAN erreichbar sind, hängt vom Baujahr ab. Ein CLK bis etwa 2005 spricht oft nur K-Line, dann liefert nur der OBD2-Teil Ergebnisse. „CAN-Adressen suchen“ im Protokoll-Tab findet heraus, welche Steuergeräte antworten.</p>
   <h3>Was die App nicht tut</h3>
-  <p>Kein Codieren, kein Anlernen, keine Stellgliedtests. Einzige schreibende Funktion ist „Fehler löschen“ (OBD2 Mode 04), nur nach Bestätigung und nur bei stehendem Auto. Löschen setzt auch die Abgas-Bereitschaftstests zurück; kurz vor dem TÜV also nicht löschen.</p>
+  <p>Kein Codieren, kein Anlernen, keine Stellgliedtests. Einzige schreibende Funktion ist das Löschen des Fehlerspeichers: „Motor-Fehler löschen“ (OBD2 Mode 04) und „Fehler löschen“ an jedem erreichten Steuergerät (Dienst 14), jeweils nur nach Bestätigung und bei stehendem Auto. Gelöschte Fehler kommen wieder, wenn die Ursache bleibt. Wartungsintervalle setzt die App nicht zurück. Löschen setzt auch die Abgas-Bereitschaftstests zurück; kurz vor dem TÜV also nicht löschen.</p>
   <h3>Wenn etwas nicht klappt</h3>
   <p>Im Protokoll-Tab „Protokoll kopieren“ tippen und Claude schicken. Darin steht jede Anfrage und Antwort des Adapters.</p>
  </section>
@@ -426,7 +428,7 @@ async function readExt(res){
  for(const e of car.ecus){i++;prog(`Steuergerät ${i}/${car.ecus.length}: ${e.name} …`);
   if(!st.busy)break;
   const r=await readUdsEcu(e,car.order);
-  res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
+  res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,tx:e.tx,rx:e.rx,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
  }
  await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
  if(forced){await cmd('ATSP0');await cmd('0100',15000)}
@@ -463,6 +465,33 @@ async function clearDtc(){
  }catch(e){toast('Fehler: '+e.message)}
  finally{st.busy=false;ui()}
  scan();
+}
+
+async function clearEcu(ix){
+ const r=st.res[st.car],e=r&&r.ecus[ix];if(!e)return;
+ const ok=await ask(`Fehler in „${e.name}“ löschen?`,`<p>Löscht den Fehlerspeicher dieses Steuergeräts (${e.src==='KWP'?'KWP2000':'UDS'} Dienst 14).</p><ul><li>Auto steht, Motor aus, Zündung an.</li><li><b>Gelöschte Fehler kommen zurück, wenn die Ursache bleibt.</b> Löschen repariert nichts.</li>${e.airbag?'<li><b>Airbag:</b> Leuchtet die Airbag-Lampe danach weiter oder wieder, ist das System nicht sicher. Sofort in die Werkstatt.</li>':''}<li>Diese Funktion ist experimentell.</li></ul>`,'Jetzt löschen');
+ if(!ok)return;
+ if(r.demo){e.dtcs=[];render();toast('Demo: Anzeige geleert');return}
+ if(!st.conn)return toast('Erst den Adapter verbinden');
+ if(!e.tx)return toast('Adresse unbekannt, bitte neu scannen');
+ st.busy=true;ui();let done=false,why='';
+ try{
+  const sp=parse(await cmd('010D'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0D);
+  if(sp&&sp.data[2]>0){toast('Fahrzeug fährt. Löschen abgebrochen.');return}
+  const forced=!isCan(st.proto);if(forced){await cmd('ATSP6');st.proto=6}
+  await cmd('ATST96');await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1');
+  const req=e.src==='KWP'?'14FF00':'14FFFFFF';
+  const send=async()=>parse(await cmd(req,8000),st.proto).filter(g=>!(g.data[0]===0x7F&&g.data[2]===0x78));
+  let m=await send();
+  let neg=m.find(g=>g.data[0]===0x7F);
+  if(neg&&[0x7F,0x22,0x33].includes(neg.data[2])){await cmd(e.src==='KWP'?'1081':'1003');m=await send();neg=m.find(g=>g.data[0]===0x7F)}
+  done=m.some(g=>g.data[0]===0x54);
+  if(!done)why=neg?'abgelehnt (Code '+hx(neg.data[2])+')':'keine Antwort';
+  await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
+  if(forced){await cmd('ATSP0');await cmd('0100',15000)}
+ }catch(err){why=err.message}
+ finally{st.busy=false;ui()}
+ if(done){toast('Gelöscht. Lese neu …');scan()}else ask('Nicht gelöscht',`<p>${esc(e.name)}: ${esc(why)}. Details im Protokoll-Tab.</p>`);
 }
 
 async function probe(){
@@ -535,9 +564,9 @@ function render(){
  $('#sevbar').innerHTML=tot?[3,2,1].map(s=>`<i style="width:${n[s]/tot*100}%;background:${SEV[s][1]}"></i>`).join(''):'';
  const el=$('#t-res');
  if(!r){el.innerHTML=`<p class="empty">Noch keine Daten für ${esc(car.name)}.</p>`;return}
- el.innerHTML=r.ecus.map(e=>{
+ el.innerHTML=r.ecus.map((e,ix)=>{
   const ds=L.filter(d=>d.ecu===e).sort((a,b)=>b.sev-a.sev);
-  return`<div class="ecu"><div class="ecuh"><h3>${esc(e.name)}${e.exp?'<span class="tag exp">experimentell</span>':''}</h3><small>${e.ok?esc(e.src)+' · '+ds.length+' Einträge':'nicht erreicht: '+esc(e.reason||'')}</small></div>`+
+  return`<div class="ecu"><div class="ecuh"><h3>${esc(e.name)}${e.exp?'<span class="tag exp">experimentell</span>':''}</h3><div class="r"><small>${e.ok?esc(e.src)+' · '+ds.length+' Einträge':'nicht erreicht: '+esc(e.reason||'')}</small>${e.ok&&ds.length?(e.exp?`<button data-clr="${ix}">Fehler löschen</button>`:e.src==='OBD2'?'<button data-obd="1">Fehler löschen</button>':''):''}</div></div>`+
    (!e.ok?`<div class="none">Keine Antwort. Bei diesem Baujahr eventuell nicht über die OBD-Buchse erreichbar.</div>`:!ds.length?`<div class="none">Keine Fehler gespeichert.</div>`:
    `<div class="dtcs">${ds.map(d=>`<article class="dtc" style="--c:${SEV[d.sev][1]}"><header><span class="code">${esc(d.code)}</span><span class="sev">${SEV[d.sev][0]}</span></header><h4>${esc(d.title)}</h4><p class="tip">${esc(d.tip)}</p><div class="meta">${d.status.map(s=>`<span>${esc(s)}</span>`).join('')}${d.raw?`<span>Status ${esc(d.raw)}</span>`:''}</div></article>`).join('')}</div>`)+'</div>'}).join('')+
   (r.demo?'<p class="empty">Beispieldaten, nicht von deinem Auto.</p>':'');
@@ -576,6 +605,7 @@ $('#bConn').onclick=async()=>{
 $('#bDemo').onclick=()=>{st.demo=!st.demo;if(st.demo){if(st.conn){BLE.disconnect();st.conn=false}demo()}else{prog('')}ui()};
 $('#bScan').onclick=()=>{if(st.busy){st.busy=false;prog('Wird nach dem laufenden Schritt abgebrochen …');return}scan()};
 $('#bClear').onclick=clearDtc;
+$('#t-res').onclick=e=>{const b=e.target.closest('[data-clr]');if(b&&!st.busy)clearEcu(+b.dataset.clr);if(e.target.closest('[data-obd]')&&!st.busy)clearDtc()};
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
 $('#bCopyLog').onclick=()=>copy(logTxt||'(leer)','Protokoll kopiert');
 $('#bCopyRep').onclick=()=>copy(report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-20000),'Bericht kopiert');
