@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Auto-Diag</title>
-<meta name="claude:search" content="Eine Handy-Diagnose-App, die über einen Bluetooth-OBD2-Adapter den Fehlerspeicher eines Autos ausliest und als Dashboard mit Code, Klartext, Schweregrad und Steuergerät zeigt. Man wählt das Fahrzeug, verbindet den Adapter und startet den Scan; ein Demo-Modus zeigt Beispieldaten. Dunkelblaues Kopfband, weiße Karten, farbige Schweregrade. Ähnlich wie OBD-Scanner-Apps.">
+<meta name="claude:search" content="Eine Handy-Diagnose-App, die über einen Bluetooth-OBD2-Adapter den Fehlerspeicher eines Autos ausliest und als Dashboard mit Code, Klartext, Schweregrad und Steuergerät zeigt. Man wählt das Fahrzeug, verbindet den Adapter und startet den Scan; die App gruppiert Fehler zu wahrscheinlichen Ursachen mit Dringlichkeit und geschätzten Reparaturkosten und zeigt Live-Messwerte. Ein Demo-Modus zeigt Beispieldaten. Dunkelblaues Kopfband, weiße Karten, farbige Schweregrade. Ähnlich wie OBD-Scanner-Apps.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b1f4b">
 <link rel="icon" href="icon-192.png">
@@ -96,6 +96,29 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--band);color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
+.blk{margin-bottom:18px}.blk h3{font-size:22px;margin-bottom:6px}.blk h3 small{font:500 14px "Red Hat Text";color:var(--mute);margin-left:6px}
+.lead{margin:0 0 12px;max-width:75ch}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:14px;background:var(--bg);border-radius:8px;padding:4px 10px}
+.chip.ok{color:light-dark(#1864ab,#74c0fc)}.chip.no{color:var(--mid);font-weight:700}
+.assess{border-top:6px solid var(--acc)}
+.finds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px;margin-bottom:10px}
+.find{border:1px solid var(--line);border-left:6px solid var(--c);border-radius:12px;padding:14px}
+.find header{all:unset;display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.find h4{margin:0;font:700 18px/1.2 "Red Hat Display"}
+.find .sev{background:var(--c);color:#fff;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:700;flex:none}
+.find .chips{margin:8px 0}.find p{margin:0 0 8px;font-size:15px;color:var(--mute)}.find p.tip{color:var(--ink)}
+.cost{display:grid;gap:8px;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.cost div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:14px}
+.cost span{color:var(--mute)}.cost i{grid-column:1/-1;display:block;height:6px;border-radius:3px;background:var(--c);opacity:.8;max-width:100%}
+.fine{font-size:13px;color:var(--mute);margin:6px 0 0}
+button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decoration:underline}
+.lg{font-size:18px;margin:18px 0 8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:inset 0 -4px 0 var(--w,transparent)}
+.tile span{display:block;font-size:13px;color:var(--mute)}.tile b{font:700 28px/1.15 "Red Hat Display"}.tile small{margin-left:4px;color:var(--mute)}
+#liveHint{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 14px;margin:12px 0}#liveHint p{margin:8px 0;font-size:15px}
+#liveNote{font-size:14px;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -137,6 +160,7 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
 
  <nav class="tabs" role="tablist" id="tabs">
   <button role="tab" data-t="res" aria-selected="true">Ergebnis</button>
+  <button role="tab" data-t="live">Live</button>
   <button role="tab" data-t="log">Protokoll</button>
   <button role="tab" data-t="hist">Verlauf</button>
   <button role="tab" data-t="help">Hilfe</button>
@@ -144,9 +168,15 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
 
  <section id="t-res"></section>
  <section id="t-log" hidden>
-  <div class="row"><button id="bCopyLog">Protokoll kopieren</button><button id="bCopyRep">Bericht für Claude kopieren</button><button id="bClrLog">Leeren</button></div>
+  <div class="row"><button id="bCopyLog">Protokoll kopieren</button><button id="bShare">Bericht teilen / mailen</button><button id="bCopyRep">Bericht für Claude kopieren</button><button id="bClrLog">Leeren</button></div>
   <div class="row"><input id="iCmd" placeholder="Eigener Befehl, z. B. ATRV oder 0101" autocomplete="off" autocapitalize="characters"><button id="bSend">Senden</button><button id="bProbe">CAN-Adressen suchen</button></div>
   <pre id="log"></pre>
+ </section>
+ <section id="t-live" hidden>
+  <div class="row"><button class="pri" id="bLive">Live-Daten starten</button><span id="liveNote">Zeigt alle Messwerte, die das Motorsteuergerät liefert. Nur lesend.</span></div>
+  <div id="liveHint"><p>Tipp: Für die Gemisch-Diagnose Motor warm laufen lassen und die Langzeit-Korrekturen im Leerlauf und bei 2.500 /min vergleichen.</p></div>
+  <div id="liveReady"></div>
+  <div id="liveGrid"></div>
  </section>
  <section id="t-hist" hidden><div class="hist" id="hist"></div></section>
  <section id="t-help" class="help" hidden>
@@ -162,6 +192,10 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
   <h3>Was sicher funktioniert und was experimentell ist</h3>
   <p><b>OBD2 (beide Autos):</b> gespeicherte (Mode 03), ausstehende (07) und permanente Fehler (0A) des Motors und meist des Getriebes, Warnlampe, Batteriespannung, Fahrgestellnummer. Das ist Standard und läuft mit jedem Benziner ab 2001.</p>
   <p><b>Weitere Steuergeräte, experimentell:</b> Beim Kodiaq fragt die App ABS/ESC, Airbag, Kombiinstrument, Gateway, Bordnetz, Klima, Lenkung und Infotainment per UDS an (Dienst 19). Beim CLK nutzt Mercedes KWP2000; welche Steuergeräte über die OBD-Buchse per CAN erreichbar sind, hängt vom Baujahr ab. Ein CLK bis etwa 2005 spricht oft nur K-Line, dann liefert nur der OBD2-Teil Ergebnisse. „CAN-Adressen suchen“ im Protokoll-Tab findet heraus, welche Steuergeräte antworten.</p>
+  <h3>Gesamteinschätzung und Kosten</h3>
+  <p>Nach jedem Scan fasst die App zusammengehörige Fehler zu einer wahrscheinlichen Ursache zusammen. Dazu zeigt sie, wie dringend es ist und was die Reparatur grob kostet, getrennt nach freier Werkstatt und Vertragswerkstatt. Das ist eine Schätzung aus einer eingebauten Wissensbasis und ersetzt keine Prüfung am Auto. Für eine genauere Einschätzung den Bericht teilen oder kopieren und an Claude schicken.</p>
+  <h3>Live-Daten</h3>
+  <p>Der Live-Tab fragt alle Messwerte ab, die das Motorsteuergerät anbietet: Drehzahl, Temperaturen, Gemischkorrekturen, Lambdasonden, Luftmasse und mehr. Außerdem zeigt er die AU-Bereitschaft. Auffällige Werte sind farbig markiert, Hinweise darunter erklären sie.</p>
   <h3>Was die App nicht tut</h3>
   <p>Kein Codieren, kein Anlernen, keine Stellgliedtests. Einzige schreibende Funktion ist das Löschen des Fehlerspeichers: „Motor-Fehler löschen“ (OBD2 Mode 04) und „Fehler löschen“ an jedem erreichten Steuergerät (Dienst 14), jeweils nur nach Bestätigung und bei stehendem Auto. Gelöschte Fehler kommen wieder, wenn die Ursache bleibt. Wartungsintervalle setzt die App nicht zurück. Löschen setzt auch die Abgas-Bereitschaftstests zurück; kurz vor dem TÜV also nicht löschen.</p>
   <h3>Wenn etwas nicht klappt</h3>
@@ -396,7 +430,12 @@ async function readObd(res){
  }
  prog('Lese Motorstatus …');
  const m1=parse(await cmd('0101'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===1);
- if(m1){res.mil=!!(m1.data[2]&0x80);res.milCount=m1.data[2]&0x7f}
+ if(m1){res.mil=!!(m1.data[2]&0x80);res.milCount=m1.data[2]&0x7f;res.ready=readiness(...m1.data.slice(2,6))}
+ if(Object.values(ecus).some(e=>e.dtcs.length)){prog('Lese Momentaufnahme beim Fehler …');
+  const f=parse(await cmd('020200',4000),st.proto).find(g=>g.data[0]===0x42&&g.data[1]===2);
+  if(f&&(f.data[3]||f.data[4])){res.ff={dtc:dtc2(f.data[3],f.data[4]),vals:{}};
+   for(const p of['0C','05','04','0D','06','07','08','09','0B','0F','11','10']){const m=parse(await cmd('02'+p+'00',3000),st.proto).find(g=>g.data[0]===0x42&&g.data[1]===parseInt(p,16));
+    if(m){const d=PIDM[p];res.ff.vals[p]=d[4](m.data[3],m.data[4])}}}}
  const vin=parse(await cmd('0902',8000),st.proto).filter(g=>g.data[0]===0x49&&g.data[1]===2);
  const s=vin.map(g=>g.data.slice(3)).flat().filter(c=>c>=0x30&&c<=0x5a).map(c=>String.fromCharCode(c)).join('');
  if(s.length>=17)res.vin=s.slice(-17);
@@ -518,11 +557,11 @@ async function probe(){
 function demo(){
  const t=Date.now();
  const D={
-  clk:{car:'clk',time:t,demo:true,volt:12.4,mil:true,milCount:3,proto:PROTO[5],vin:'WDB2093611F000000',ecus:[
+  clk:{car:'clk',time:t,demo:true,volt:12.4,mil:true,milCount:3,ready:readiness(0x83,0x07,0x6D,0x08),ff:{dtc:'P0170',vals:{'0C':760,'05':86,'04':21,'0D':0,'06':3.1,'07':12.5,'08':2.3,'09':11.7,'0F':24}},proto:PROTO[5],vin:'WDB2093611F000000',ecus:[
    {name:'Motor (OBD2)',src:'OBD2',ok:true,dtcs:[{code:'P0170',status:['gespeichert','permanent']},{code:'P0173',status:['gespeichert']},{code:'P0410',status:['ausstehend']}]},
    {name:'Motor (ME 2.8, KWP2000)',src:'KWP',exp:true,ok:true,dtcs:[{code:'P0170',status:['gespeichert'],raw:'E0'},{code:'P0173',status:['gespeichert'],raw:'E0'},{code:'P1580',status:['gespeichert'],raw:'60'}]},
    {name:'Getriebe (722.6, KWP2000)',src:'',exp:true,ok:false,reason:'keine Antwort',dtcs:[]}]},
-  kodiaq:{car:'kodiaq',time:t,demo:true,volt:12.6,mil:false,milCount:0,proto:PROTO[6],vin:'TMBJJ7NS0J8000000',ecus:[
+  kodiaq:{car:'kodiaq',time:t,demo:true,volt:12.6,mil:false,milCount:0,ready:readiness(0x00,0x07,0x65,0x00),proto:PROTO[6],vin:'TMBJJ7NS0J8000000',ecus:[
    {name:'Motor (OBD2)',src:'OBD2',ok:true,dtcs:[{code:'P0299',status:['ausstehend']}]},
    {name:'01 Motorelektronik',src:'UDS',exp:true,ok:true,dtcs:[{code:'P0299-00',status:['ausstehend'],raw:'24'}]},
    {name:'02 Getriebe (DSG)',src:'UDS',exp:true,ok:true,dtcs:[]},
@@ -564,7 +603,7 @@ function render(){
  $('#sevbar').innerHTML=tot?[3,2,1].map(s=>`<i style="width:${n[s]/tot*100}%;background:${SEV[s][1]}"></i>`).join(''):'';
  const el=$('#t-res');
  if(!r){el.innerHTML=`<p class="empty">Noch keine Daten für ${esc(car.name)}.</p>`;return}
- el.innerHTML=r.ecus.map((e,ix)=>{
+ el.innerHTML=assessHTML(r)+ffHTML(r)+readyHTML(r.ready)+'<h3 class="lg">Fehlerspeicher nach Steuergerät</h3>'+r.ecus.map((e,ix)=>{
   const ds=L.filter(d=>d.ecu===e).sort((a,b)=>b.sev-a.sev);
   return`<div class="ecu"><div class="ecuh"><h3>${esc(e.name)}${e.exp?'<span class="tag exp">experimentell</span>':''}</h3><div class="r"><small>${e.ok?esc(e.src)+' · '+ds.length+' Einträge':'nicht erreicht: '+esc(e.reason||'')}</small>${e.ok&&ds.length?(e.exp?`<button data-clr="${ix}">Fehler löschen</button>`:e.src==='OBD2'?'<button data-obd="1">Fehler löschen</button>':''):''}</div></div>`+
    (!e.ok?`<div class="none">Keine Antwort. Bei diesem Baujahr eventuell nicht über die OBD-Buchse erreichbar.</div>`:!ds.length?`<div class="none">Keine Fehler gespeichert.</div>`:
@@ -585,13 +624,247 @@ function ui(){
  $('#bScan').textContent=st.busy?'Abbrechen':'Fehlerspeicher auslesen';
  for(const b of['#bClear','#bConn','#bDemo','#bSend','#bProbe'])$(b).disabled=st.busy;
 }
-function tab(t){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));['res','log','hist','help'].forEach(x=>$('#t-'+x).hidden=x!==t)}
+function tab(t){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));['res','live','log','hist','help'].forEach(x=>$('#t-'+x).hidden=x!==t);if(t!=='live'&&live.on)liveStop()}
 function report(){
  const r=st.res[st.car];if(!r)return'Kein Scan vorhanden.';
  return[`Auto-Diag Bericht: ${CARS[r.car].name}${r.demo?' (DEMO)':''}`,`Zeit: ${new Date(r.time).toLocaleString('de-DE')}`,`Protokoll: ${r.proto||'-'} · Batterie: ${r.volt||'-'} V · MIL: ${r.mil?'an':'aus'} · FIN: ${r.vin||'-'}`,
+  ...(assess(r)||[]).map(x=>`Einschätzung: ${x.k.t} [${URG[x.k.u][0]}] Codes ${x.codes.join(', ')}${x.c?` · ca. ${x.c[0]}–${x.c[1]} € frei / ${x.c[2]}–${x.c[3]} € Vertrag`:''}`),
+  ...(r.ready?[`AU-Bereitschaft: ${r.ready.list.map(x=>x.n+(x.ok?' ok':' offen')).join(', ')}`]:[]),
+  ...(r.ff?[`Momentaufnahme ${r.ff.dtc}: ${Object.entries(r.ff.vals).map(([p,v])=>PIDM[p][1]+' '+fmt(v,PIDM[p][5])+' '+PIDM[p][2]).join(', ')}`]:[]),
   ...r.ecus.map(e=>`\n[${e.name}] ${e.ok?e.src:'nicht erreicht: '+(e.reason||'')}\n`+e.dtcs.map(d=>{const x=describe(d.code,e);return`  ${d.code} (${d.status.join(', ')}${d.raw?', '+d.raw:''}) ${SEV[x.sev][0]}: ${x.title}`}).join('\n'))].join('\n');
 }
 async function copy(s,msg){try{await navigator.clipboard.writeText(s);toast(msg)}catch(e){toast('Kopieren nicht erlaubt')}}
+
+/* ---------- Messwerte (Mode 01/02) ---------- */
+const PIDS=[
+ // pid, Name, Einheit, Gruppe, Formel(A,B), Nachkommastellen, Warnfunktion
+ ['0C','Drehzahl','/min','Motor',(a,b)=>(256*a+b)/4,0],
+ ['05','Kühlmittel','°C','Motor',a=>a-40,0,v=>v>112?3:v>105?2:0],
+ ['5C','Motoröl','°C','Motor',a=>a-40,0,v=>v>140?3:v>125?2:0],
+ ['04','Motorlast','%','Motor',a=>a*100/255,0],
+ ['11','Drosselklappe','%','Motor',a=>a*100/255,0],
+ ['0E','Zündwinkel','° v. OT','Motor',a=>a/2-64,1],
+ ['0D','Geschwindigkeit','km/h','Motor',a=>a,0],
+ ['1F','Laufzeit seit Start','s','Motor',(a,b)=>256*a+b,0],
+ ['06','Kurzzeit-Korrektur Bank 1','%','Gemisch',a=>(a-128)*100/128,1,v=>Math.abs(v)>20?3:Math.abs(v)>10?2:0],
+ ['07','Langzeit-Korrektur Bank 1','%','Gemisch',a=>(a-128)*100/128,1,v=>Math.abs(v)>20?3:Math.abs(v)>10?2:0],
+ ['08','Kurzzeit-Korrektur Bank 2','%','Gemisch',a=>(a-128)*100/128,1,v=>Math.abs(v)>20?3:Math.abs(v)>10?2:0],
+ ['09','Langzeit-Korrektur Bank 2','%','Gemisch',a=>(a-128)*100/128,1,v=>Math.abs(v)>20?3:Math.abs(v)>10?2:0],
+ ['14','Lambdasonde B1 S1','V','Gemisch',a=>a/200,2],
+ ['15','Lambdasonde B1 S2','V','Gemisch',a=>a/200,2],
+ ['18','Lambdasonde B2 S1','V','Gemisch',a=>a/200,2],
+ ['19','Lambdasonde B2 S2','V','Gemisch',a=>a/200,2],
+ ['24','Lambda B1 S1 (Breitband)','λ','Gemisch',(a,b)=>2*(256*a+b)/65536,3],
+ ['34','Lambda B1 S1 (Breitband)','λ','Gemisch',(a,b)=>2*(256*a+b)/65536,3],
+ ['44','Lambda Sollwert','λ','Gemisch',(a,b)=>2*(256*a+b)/65536,3],
+ ['10','Luftmasse','g/s','Luft & Kraftstoff',(a,b)=>(256*a+b)/100,1],
+ ['0B','Saugrohrdruck','kPa','Luft & Kraftstoff',a=>a,0],
+ ['0F','Ansaugluft','°C','Luft & Kraftstoff',a=>a-40,0],
+ ['33','Luftdruck','kPa','Luft & Kraftstoff',a=>a,0],
+ ['0A','Kraftstoffdruck','kPa','Luft & Kraftstoff',a=>3*a,0],
+ ['23','Raildruck','bar','Luft & Kraftstoff',(a,b)=>(256*a+b)/10,0],
+ ['2F','Tankfüllstand','%','Luft & Kraftstoff',a=>a*100/255,0],
+ ['5E','Verbrauch','l/h','Luft & Kraftstoff',(a,b)=>(256*a+b)/20,1],
+ ['3C','Kat-Temperatur B1','°C','Luft & Kraftstoff',(a,b)=>(256*a+b)/10-40,0],
+ ['46','Außentemperatur','°C','Elektrik & Sonstiges',a=>a-40,0],
+ ['42','Spannung Steuergerät','V','Elektrik & Sonstiges',(a,b)=>(256*a+b)/1000,2,v=>v<11.8?3:v<12.2||v>15?2:0],
+ ['21','Strecke mit Motorlampe','km','Elektrik & Sonstiges',(a,b)=>256*a+b,0,v=>v>0?2:0],
+ ['31','Strecke seit Löschen','km','Elektrik & Sonstiges',(a,b)=>256*a+b,0],
+ ['4D','Zeit mit Motorlampe','min','Elektrik & Sonstiges',(a,b)=>256*a+b,0]
+];
+const PIDM=Object.fromEntries(PIDS.map(p=>[p[0],p]));
+const fmt=(v,d)=>v.toFixed(d).replace('.',',').replace(/^-0(,0*)?$/,'0$1');
+function readiness(A,B,C,D){
+ const diesel=!!(B&8),out=[];
+ const add=(n,sup,inc)=>{if(sup)out.push({n,ok:!inc})};
+ add('Zündaussetzer',B&1,B&16);add('Kraftstoffsystem',B&2,B&32);add('Bauteile',B&4,B&64);
+ const L=diesel?['NMHC-Kat','NOx/SCR',null,'Ladedruck',null,'Abgassensor','Partikelfilter','AGR/Nockenverstellung']:['Katalysator','Kat-Heizung','Tankentlüftung','Sekundärluft','Klimaanlage','Lambdasonde','Lambdasonden-Heizung','AGR/Nockenverstellung'];
+ L.forEach((n,i)=>n&&add(n,C&(1<<i),D&(1<<i)));
+ return{diesel,list:out,mil:!!(A&128),n:A&127};
+}
+function readyHTML(rd){
+ if(!rd)return'';
+ const open=rd.list.filter(x=>!x.ok).length;
+ return`<div class="panel blk"><h3>AU-Bereitschaft <small>${rd.diesel?'Diesel':'Benziner'}</small></h3><p class="lead">${open?`${open} von ${rd.list.length} Tests noch nicht abgeschlossen. Nach dem Löschen oder einem Batteriewechsel ist das normal: ein paar Tage gemischt fahren, inklusive Landstraße und Autobahn.`:'Alle Tests abgeschlossen. Aus Sicht der Eigendiagnose ist das Auto bereit für die AU.'}</p><div class="chips">${rd.list.map(x=>`<span class="chip ${x.ok?'ok':'no'}">${x.ok?'✓':'○'} ${esc(x.n)}</span>`).join('')}</div></div>`;
+}
+
+/* ---------- Wissensbasis Gesamteinschätzung ---------- */
+// Kosten: [frei von, frei bis, Vertrag von, Vertrag bis] in Euro inkl. Teile und Arbeit
+const P=(...re)=>it=>re.some(r=>r.test(it.b));
+const KB=[
+ {id:'volt',t:'Unterspannung: Batterie schwach',when:(I,c)=>(I.filter(x=>x.b[0]==='U').length>=3||I.some(x=>/^P056[12]/.test(x.b)))&&(c.volt==null||c.volt<12.5||I.filter(x=>x.b[0]==='U').length>=3),m:it=>it.b[0]==='U'||/^P056[12]/.test(it.b),u:2,
+  why:'Viele Kommunikationsfehler gleichzeitig entstehen fast immer durch eine schwache Batterie oder Unterspannung beim Start, nicht durch defekte Steuergeräte.',
+  todo:'Batterie laden und testen lassen (Ruhespannung über 12,5 V). Danach Fehler löschen und beobachten, ob sie zurückkommen.',c:{clk:[120,220,200,350],kodiaq:[180,300,280,450]},note:{kodiaq:'Kodiaq mit Start-Stopp braucht eine AGM- oder EFB-Batterie, die am Steuergerät angemeldet wird.'}},
+ {id:'leak2',t:'Falschluft oder Luftmassenmesser',need:[P(/^P0170|^P0171|^P2187|^P2177/),P(/^P0173|^P0174|^P2189|^P2179/)],m:P(/^P017[0-5]|^P21[78][79]/),u:2,
+  why:'Beide Zylinderbänke laufen gleichzeitig zu mager. Die Ursache sitzt also vor der Aufteilung: Luft, die am Luftmassenmesser vorbei angesaugt wird, oder ein falsch messender Luftmassenmesser.',
+  todo:'Kurbelgehäuse-Entlüftungsschläuche und Ansaugkrümmer auf Risse prüfen (Rauchtest). Im Live-Tab die Langzeit-Korrekturen beobachten: über +10 % im Leerlauf und weniger unter Last deutet auf Falschluft. Bleiben sie überall hoch, ist eher der Luftmassenmesser schuld.',
+  c:{clk:[80,450,250,900],kodiaq:[100,500,250,900]},note:{clk:'Beim M112 klassisch: brüchige Entlüftungsschläuche unter dem Ansaugkrümmer und Dichtungen am Krümmer.'}},
+ {id:'leak1',t:'Gemisch auf einer Seite falsch',m:P(/^P017[0-5]|^P21[78][7-9]|^P2096|^P2097/),u:2,
+  why:'Nur eine Zylinderbank weicht ab. Das spricht für eine Ursache auf dieser Seite: Krümmerdichtung, Einspritzdüse oder Lambdasonde.',
+  todo:'Live-Tab: Korrekturwerte beider Bänke vergleichen. Lambdasonde dieser Bank und Krümmer auf Undichtigkeit prüfen.',c:{all:[80,400,200,700]}},
+ {id:'chain',t:'Steuerkette gelängt oder Nockenwellen-Verstellung',m:P(/^P001[6-9]/),u:3,
+  why:'Kurbel- und Nockenwelle stehen nicht mehr im richtigen Verhältnis. Häufigste Ursache ist eine gelängte Steuerkette, seltener ein defekter Versteller oder Sensor.',
+  todo:'Zeitnah in die Werkstatt: Steuerzeiten messen lassen. Eine überspringende Kette kann den Motor zerstören. Rasselgeräusch beim Kaltstart ist ein typisches Zeichen.',
+  c:{clk:[900,2000,2000,3500],kodiaq:[800,1800,1500,2800]}},
+ {id:'cam',t:'Nockenwellenversteller (Magnetventil)',m:P(/^P00(1[0-5]|2[0-5])/),u:2,
+  why:'Die Nockenwellenverstellung erreicht ihren Sollwert nicht. Meist ist das Magnetventil oder sein Stecker schuld, manchmal auch Ölmangel.',
+  todo:'Ölstand und Ölwechsel-Intervall prüfen. Dann Magnetventil und Stecker. Liegt Öl im Stecker, gelangt es über den Kabelbaum bis ins Steuergerät.',c:{clk:[80,300,200,500],kodiaq:[100,350,250,600]},note:{clk:'Beim M112 sind ölige Verstellmagnete ein bekanntes Problem.'}},
+ {id:'mis1',t:'Zündaussetzer an einzelnen Zylindern',m:P(/^P030[1-9]|^P031[0-2]/),u:3,
+  why:'Einzelne Zylinder setzen aus. Bei einem bestimmten Zylinder sind fast immer Zündspule oder Zündkerze schuld, seltener die Einspritzdüse.',
+  todo:'Zündspule mit einem Nachbarzylinder tauschen und schauen, ob der Fehler mitwandert. Kerzen prüfen. Bei blinkender Motorlampe nur sanft fahren, sonst wird der Katalysator beschädigt.',
+  c:{clk:[120,400,300,700],kodiaq:[100,350,250,600]},note:{clk:'Der M112 hat 12 Zündkerzen, zwei pro Zylinder.'}},
+ {id:'misx',t:'Zündaussetzer verteilt auf mehrere Zylinder',m:P(/^P0300/),u:3,
+  why:'Aussetzer ohne festen Zylinder deuten auf eine gemeinsame Ursache: verschlissene Kerzen, Falschluft, Kraftstoffdruck oder Zündspulen.',
+  todo:'Kerzen-Wechselintervall prüfen, Gemischwerte im Live-Tab ansehen. Bei blinkender Motorlampe sanft fahren.',c:{clk:[150,800,300,1500],kodiaq:[150,700,300,1300]}},
+ {id:'crank',t:'Kurbelwellen- oder Nockenwellensensor',m:P(/^P033[5-9]|^P034[0-9]|^P036[5-9]/),u:3,
+  why:'Ohne das Kurbelwellensignal kann der Motor während der Fahrt ausgehen oder nicht anspringen.',todo:'Sensor und Stecker prüfen lassen, Sensor ist meist günstig.',c:{all:[80,250,200,450]}},
+ {id:'knock',t:'Klopfsensor',m:P(/^P032[4-9]|^P033[0-4]/),u:2,
+  why:'Der Motor nimmt vorsorglich Zündung zurück und hat dann etwas weniger Leistung und mehr Verbrauch.',todo:'Stecker prüfen. Beim V6 sitzen die Sensoren unter dem Ansaugkrümmer, deshalb fällt viel Arbeitszeit an.',c:{clk:[250,600,500,1000],kodiaq:[120,300,250,500]}},
+ {id:'o2',t:'Lambdasonde',m:P(/^P00(3[0-9]|5[0-9])|^P01[3-6][0-9]/),u:1,
+  why:'Eine Lambdasonde oder ihre Heizung arbeitet nicht richtig. Das erhöht Verbrauch und Abgaswerte, ist aber nicht akut.',todo:'Betroffene Sonde (Bank/Position siehe Code) tauschen. Bei der AU fällt das Auto damit meist durch.',c:{all:[120,300,250,550]}},
+ {id:'cat',t:'Katalysator-Wirkung zu gering',m:P(/^P04[23][0-9]/),u:2,
+  why:'Die Sonde hinter dem Kat sieht fast dasselbe Signal wie die vor dem Kat. Ursache ist ein gealterter Kat, eine defekte Nach-Kat-Sonde oder ein Abgasleck.',
+  todo:'Erst die Sonde hinter dem Kat und Undichtigkeiten prüfen lassen, das ist günstiger. Ohne Behebung keine AU.',c:{clk:[300,1200,1200,2500],kodiaq:[400,1500,1200,2500]},note:{clk:'Beim CLK 240 sitzen die Vorkats direkt am Krümmer. Ein Tausch pro Seite ist teuer.'}},
+ {id:'air2',t:'Sekundärluftsystem',m:P(/^P041[0-9]|^P044[3-9]|^P049[0-2]/),u:1,
+  why:'Die Sekundärluft wird nur beim Kaltstart gebraucht. Meist ist die Pumpe fest, das Umschaltventil defekt oder der Kanal verkokt.',
+  todo:'Fahren ist unkritisch, für die AU aber relevant. Pumpe beim Kaltstart hören (kurzes Surren).',c:{clk:[150,600,400,1200],kodiaq:[150,600,400,1100]}},
+ {id:'evap',t:'Tankentlüftung',m:P(/^P04[45][0-9]/),u:1,
+  why:'Undichtigkeit oder ein hängendes Ventil im Tankentlüftungssystem.',todo:'Zuerst den Tankdeckel prüfen, dann das Tankentlüftungsventil.',c:{all:[20,250,80,400]}},
+ {id:'egr',t:'Abgasrückführung (AGR)',m:P(/^P040[0-9]|^P2413/),u:2,
+  why:'Das AGR-Ventil ist verrußt oder klemmt.',todo:'Ventil reinigen oder tauschen. Beim Diesel häufig.',c:{all:[200,700,500,1300]}},
+ {id:'maf',t:'Luftmassenmesser',m:P(/^P010[0-4]/),u:2,
+  why:'Das Signal des Luftmassenmessers ist unplausibel. Die Gemischbildung stimmt dann nicht mehr.',todo:'Stecker prüfen, Sensor reinigen (Spezialspray) oder tauschen. Nur Markenteil verwenden.',c:{all:[120,300,250,500]}},
+ {id:'temp',t:'Thermostat oder Temperaturfühler',m:P(/^P011[5-9]|^P012[5-8]|^P0217/),u:1,
+  why:'Der Motor wird zu langsam warm oder der Temperaturfühler meldet Unsinn. Meist hängt das Thermostat offen.',todo:'Kühlmitteltemperatur im Live-Tab beobachten: nach 10 Minuten Fahrt sollte sie bei 80 bis 100 °C liegen.',c:{clk:[120,350,250,550],kodiaq:[200,450,350,700]}},
+ {id:'boost',t:'Ladedruck zu niedrig',m:P(/^P0299|^P0234|^P2563|^P0045/),u:2,car:'kodiaq',
+  why:'Der Turbo erreicht seinen Solldruck nicht. Meist ist ein Ladeluftschlauch undicht oder der Wastegate-Steller hängt, selten ist der Turbo selbst defekt.',
+  todo:'Ladeluftschläuche und Schellen auf Öl und Risse prüfen. Pfeifgeräusche unter Last sind ein Hinweis. Ist der Turbo defekt, eher 1.500 bis 3.500 €.',c:{all:[80,500,200,900]}},
+ {id:'rail',t:'Kraftstoffdruck zu niedrig',m:P(/^P0087|^P0088|^P0089|^P0190|^P0191/),u:3,
+  why:'Die Kraftstoffversorgung bringt den nötigen Druck nicht. Ursache sind Filter, Vorförderpumpe, Hochdruckpumpe oder Drucksensor.',todo:'Zeitnah prüfen lassen, sonst drohen Leistungsverlust oder Liegenbleiben. Beim Diesel zuerst den Kraftstofffilter.',c:{all:[80,1500,200,2200]}},
+ {id:'dpf',t:'Partikelfilter',m:P(/^P2002|^P2463|^P244[ABC]|^P2452|^P2453|^P1471/),u:2,car:'kodiaq',
+  why:'Der Partikelfilter ist zu voll oder sein Drucksensor misst falsch. Häufig bei viel Kurzstrecke.',todo:'20 Minuten Autobahn mit über 2.500 /min fahren, damit er sich freibrennt. Hilft das nicht: Regeneration in der Werkstatt. Ein neuer Filter kostet 1.200 bis 3.000 €.',c:{all:[0,400,150,700]}},
+ {id:'scr',t:'AdBlue / SCR-System',m:P(/^P20(E[E-F]|B[A-F]|4[0-9]|5[0-9]|2[0-9])|^P22(0[0-9])/),u:2,car:'kodiaq',
+  why:'Ein Fehler im AdBlue-System. Dahinter stecken Dosierventil, Heizung, NOx-Sensor oder AdBlue-Qualität.',todo:'Ernst nehmen: Bei manchen Fehlern zählt ein Startsperren-Countdown. Im Kombiinstrument nach einer Restreichweite schauen.',c:{all:[100,1500,300,2500]}},
+ {id:'egs',t:'Automatikgetriebe 722.6: Kabelbaum oder Steckerhülse',car:'clk',m:P(/^P07(0[0-9]|1[0-9]|5[0-9]|6[0-9]|7[0-9])/),u:2,
+  why:'Beim 722.6 wandert Getriebeöl durch die Steckerhülse in den Kabelbaum. Die Folge sind Sensor- und Magnetventil-Fehler, oft mit Notlauf (nur 2. Gang).',
+  todo:'Steckerhülse auf Öl prüfen lassen und gleich einen Getriebeölwechsel machen. Ist die Leiterplatte (Sensoren) defekt: 300 bis 1.200 €.',c:{clk:[60,300,150,500]}},
+ {id:'slip',t:'Getriebe rutscht oder schaltet falsch',m:P(/^P07(3[0-9]|4[0-9])|^P08[0-9][0-9]/),u:3,
+  why:'Die Übersetzung passt nicht zur Drehzahl. Das bedeutet Schlupf, also verschlissene Kupplungen, Ölmangel oder Steuerungsprobleme.',
+  todo:'Ölstand und Ölzustand sofort prüfen lassen, hart beschleunigen vermeiden. Ein frühzeitiger Ölwechsel rettet manchmal noch das Getriebe.',c:{clk:[300,2500,600,4000],kodiaq:[400,2500,800,4500]},note:{kodiaq:'Beim DSG steckt oft die Mechatronik dahinter, Tausch 1.200 bis 2.500 €.'}},
+ {id:'dsg',t:'DSG-Getriebe / Mechatronik',car:'kodiaq',m:it=>/Getriebe/.test(it.e)&&it.b[0]==='P',u:2,
+  why:'Das Getriebesteuergerät meldet einen Fehler. Beim DSG liegt die Ursache häufig in der Mechatronik oder in Sensoren.',todo:'Wartung prüfen: DSG-Öl alle 60.000 km (nasse Kupplung). Ruckeln beim Anfahren ist ein Warnzeichen.',c:{kodiaq:[200,2500,400,3500]}},
+ {id:'abs',t:'ABS/ESP: meist Raddrehzahlsensor',m:it=>it.b[0]==='C'||/ABS|ESC|Brems/.test(it.e)&&it.b[0]!=='U',u:2,
+  why:'Fehler im Fahrwerksbereich sind meistens ein Raddrehzahlsensor oder Rost am Sensorring. Seltener steckt das ABS-Steuergerät dahinter.',
+  todo:'Wenn ABS- oder ESP-Lampe leuchtet: Die normale Bremse funktioniert, ABS und ESP aber nicht. Bald prüfen lassen.',c:{clk:[80,300,200,500],kodiaq:[100,350,250,600]},note:{clk:'Ein defektes ESP-Hydroaggregat kostet beim W209 800 bis 2.000 €, kommt aber seltener vor.'}},
+ {id:'srs',t:'Airbag-System',m:it=>it.air||/^B00/.test(it.b),u:3,
+  why:'Ein Fehler im Rückhaltesystem. Meist steckt ein Wackelkontakt am Sitzstecker oder Gurtschloss dahinter, oder die Wickelfeder im Lenkrad.',
+  todo:'Wenn die Airbag-Lampe leuchtet, lösen die Airbags im Unfall womöglich nicht aus. Bald in die Werkstatt. Nicht selbst an Airbag-Steckern arbeiten.',c:{all:[50,450,150,900]}},
+ {id:'body',t:'Komfort, Licht und Bordnetz',m:it=>it.b[0]==='B',u:1,
+  why:'Fehler aus der Karosserie-Elektronik: Leuchtmittel, Schalter, Türkontakte, Sensoren. Meist nicht sicherheitsrelevant.',todo:'Herstellercode mit Fahrzeug suchen oder den Bericht an Claude schicken.',c:{all:[20,300,80,500]}},
+ {id:'comm',t:'Einzelne Kommunikationsfehler',m:it=>it.b[0]==='U',u:1,
+  why:'Ein oder zwei Bus-Fehler ohne weitere Symptome stammen meist von einem kurzen Spannungseinbruch, etwa beim Starten.',todo:'Löschen und beobachten. Kommen sie zurück, Batterie und Massepunkte prüfen.',c:{all:[0,150,100,300]}},
+];
+function assess(r){
+ if(!r)return null;
+ const seen={},I=[];
+ for(const e of r.ecus)for(const d of e.dtcs){const b=d.code.slice(0,5),k=b+'|'+(e.airbag?1:0);if(seen[k])continue;seen[k]=1;
+  I.push({b,code:d.code,e:e.name,air:!!e.airbag,st:d.status})}
+ const ctx={volt:r.volt},used=new Set(),out=[];
+ for(const k of KB){
+  if(k.car&&k.car!==r.car)continue;
+  if(k.need&&!k.need.every(f=>I.some(f)))continue;
+  if(k.when&&!k.when(I,ctx))continue;
+  const hit=I.filter(it=>!used.has(it)&&k.m(it));if(!hit.length)continue;
+  hit.forEach(it=>used.add(it));
+  const c=k.c[r.car]||k.c.all;
+  out.push({k,codes:[...new Set(hit.map(x=>x.b))],c,note:k.note&&k.note[r.car]});
+ }
+ const rest=I.filter(it=>!used.has(it));
+ if(rest.length)out.push({k:{t:'Ohne Zuordnung',u:1,why:'Für diese Codes gibt es in der Offline-Wissensbasis keine Regel.',todo:'Für eine genauere Einschätzung den Bericht an Claude schicken.'},codes:[...new Set(rest.map(x=>x.b))],c:null});
+ out.sort((a,b)=>b.k.u-a.k.u);
+ return out;
+}
+const eur=n=>n.toLocaleString('de-DE')+' €';
+const URG={3:['Dringend','var(--hi)','zeitnah in die Werkstatt'],2:['Bald','var(--mid)','in den nächsten Wochen'],1:['Kann warten','var(--lo)','bei Gelegenheit']};
+function assessHTML(r){
+ const A=assess(r);if(!A)return'';
+ if(!A.length)return`<div class="panel blk"><h3>Gesamteinschätzung</h3><p class="lead">Keine Fehler gespeichert. ${r.mil?'Die Motorlampe ist trotzdem an. Bitte neu scannen.':'Aus Sicht der Eigendiagnose ist alles in Ordnung.'}</p></div>`;
+ const priced=A.filter(x=>x.c),sum=priced.reduce((s,x)=>[s[0]+x.c[0],s[1]+x.c[1],s[2]+x.c[2],s[3]+x.c[3]],[0,0,0,0]);
+ const top=A[0].k;
+ return`<div class="panel blk assess"><h3>Gesamteinschätzung</h3>
+ <p class="lead">${A.length===1?'Alle Einträge gehen auf eine wahrscheinliche Ursache zurück':`${A.length} wahrscheinliche Ursachen`}. Am wichtigsten: <b>${esc(top.t)}</b>.${priced.length?` Wenn alles gemacht wird, kostet es geschätzt <b>${eur(sum[0])} bis ${eur(sum[1])}</b> in einer freien Werkstatt und ${eur(sum[2])} bis ${eur(sum[3])} in der Vertragswerkstatt.`:''}</p>
+ <div class="finds">${A.map(x=>`<article class="find" style="--c:${URG[x.k.u][1]}">
+  <header><h4>${esc(x.k.t)}</h4><span class="sev">${URG[x.k.u][0]}</span></header>
+  <div class="chips">${x.codes.map(c=>`<span class="chip">${esc(c)}</span>`).join('')}</div>
+  <p>${esc(x.k.why)}</p><p class="tip"><b>Was tun:</b> ${esc(x.k.todo)}</p>${x.note?`<p class="tip">${esc(x.note)}</p>`:''}
+  ${x.c?`<div class="cost"><div><span>Freie Werkstatt</span><b>${eur(x.c[0])} – ${eur(x.c[1])}</b><i style="margin-left:${x.c[0]/40}%;width:${Math.max(1,(x.c[1]-x.c[0])/40)}%"></i></div><div><span>Vertragswerkstatt</span><b>${eur(x.c[2])} – ${eur(x.c[3])}</b><i style="margin-left:${x.c[2]/40}%;width:${Math.max(1,(x.c[3]-x.c[2])/40)}%"></i></div></div>`:''}
+ </article>`).join('')}</div>
+ <p class="fine">Schätzung aus der eingebauten Wissensbasis, keine Diagnose. Die Preise sind grobe Spannen für Deutschland 2026, inklusive Teile und Arbeit. Mehrere Fehlercodes können dieselbe Ursache haben, sicher ist erst die Prüfung am Auto. Für eine genauere Einschätzung: <button class="link" id="bRep2">Bericht für Claude kopieren</button> oder <button class="link" id="bShare2">per Mail teilen</button></p></div>`;
+}
+function ffHTML(r){
+ if(!r||!r.ff||!r.ff.vals)return'';
+ const v=Object.entries(r.ff.vals).map(([p,x])=>{const d=PIDM[p];return d?`<span class="chip">${esc(d[1])}: <b>${esc(fmt(x,d[5]))} ${esc(d[2])}</b></span>`:''}).join('');
+ return v?`<div class="panel blk"><h3>Momentaufnahme beim Fehler <small>${esc(r.ff.dtc||'')}</small></h3><p class="lead">So lief der Motor, als das Steuergerät den Fehler gespeichert hat.</p><div class="chips">${v}</div></div>`:'';
+}
+
+/* ---------- Live ---------- */
+const live={on:false,sup:null,vals:{},timer:null};
+function liveTiles(list){
+ const groups=[...new Set(list.map(p=>p[3]))];
+ $('#liveGrid').innerHTML=groups.map(g=>`<h3 class="lg">${esc(g)}</h3><div class="tiles">${list.filter(p=>p[3]===g).map(p=>`<div class="tile" id="lv${p[0]}"><span>${esc(p[1])}</span><b>–</b><small>${esc(p[2])}</small></div>`).join('')}</div>`).join('')+
+  `<h3 class="lg">Elektrik & Sonstiges</h3><div class="tiles"><div class="tile" id="lvRV"><span>Batterie (Adapter)</span><b>–</b><small>V</small></div></div>`;
+}
+function liveSet(id,v,d,warnf){
+ const t=document.getElementById('lv'+id);if(!t)return;
+ t.querySelector('b').textContent=v==null?'–':fmt(v,d);
+ const w=v!=null&&warnf?warnf(v):0;t.style.setProperty('--w',w===3?'var(--hi)':w===2?'var(--mid)':'transparent');
+}
+function liveHint(){
+ const g=p=>live.vals[p];const h=[];
+ const lt=[g('07'),g('09')].filter(x=>x!=null);
+ if(lt.length&&lt.every(x=>x>8))h.push('Beide Langzeit-Korrekturen deutlich positiv: Motor bekommt zu viel Luft. Typisch für Falschluft, vor allem wenn es im Leerlauf stärker ist als bei 2.500 /min.');
+ else if(lt.some(x=>x>10))h.push('Eine Bank korrigiert stark nach fett: auf dieser Seite Falschluft, Einspritzdüse oder Sonde prüfen.');
+ if(lt.some(x=>x<-10))h.push('Korrektur stark negativ: Gemisch zu fett (Düse, Tankentlüftung, Sonde).');
+ if(g('05')!=null&&g('1F')>600&&g('05')<75)h.push('Kühlmittel nach über 10 Minuten noch unter 75 °C: Thermostat hängt vermutlich offen.');
+ const rv=live.vals.RV,rpm=g('0C');
+ if(rv&&rpm>500&&rv<13.2)h.push('Spannung bei laufendem Motor unter 13,2 V: Lichtmaschine lädt zu wenig.');
+ if(rv&&!(rpm>500)&&rv<12.2)h.push('Ruhespannung unter 12,2 V: Batterie schwach, laden.');
+ $('#liveHint').innerHTML=h.length?h.map(x=>`<p>${esc(x)}</p>`).join(''):'<p>Keine Auffälligkeiten in den aktuellen Werten.</p>';
+}
+async function liveStart(){
+ if(live.on)return liveStop();
+ if(st.demo){live.on=true;liveUi();
+  const list=PIDS.filter(p=>['0C','05','5C','04','11','0E','0D','1F','06','07','08','09','14','18','10','0B','0F','33','2F','46','42','31'].includes(p[0]));liveTiles(list);
+  const base={'0C':720,'05':88,'5C':92,'04':22,'11':14,'0E':12,'0D':0,'1F':640,'06':1.5,'07':st.car==='clk'?11.7:2.3,'08':-0.8,'09':st.car==='clk'?12.5:1.6,'14':.45,'18':.5,'10':4.1,'0B':34,'0F':18,'33':101,'2F':58,'46':6,'42':14.1,'31':412,RV:14.0};
+  readyRender(readiness(0x00,0x07,0x6D,st.car==='clk'?0x08:0x00));
+  const tick=()=>{for(const p of list){let v=base[p[0]];if(['0C','06','08','14','18','10','0B','04','11','0E'].includes(p[0]))v=v*(1+(Math.random()-.5)*.08)+(p[0]==='14'||p[0]==='18'?(Math.random()-.5)*.6:0);if(p[0]==='1F')base['1F']++;live.vals[p[0]]=v;liveSet(p[0],v,p[5],p[6])}live.vals.RV=base.RV;liveSet('RV',base.RV,1);liveHint()};
+  tick();live.timer=setInterval(tick,800);$('#liveNote').textContent='Beispieldaten im Demo-Modus.';return}
+ if(!st.conn)return toast('Erst den Adapter verbinden');
+ if(st.busy)return toast('Erst den laufenden Scan abwarten');
+ live.on=true;liveUi();$('#liveNote').textContent='Ermittle unterstützte Messwerte …';
+ try{
+  if(!st.proto){const i=await init();if(!i.ok){$('#liveNote').textContent='Keine Antwort vom Fahrzeug.';return liveStop()}}
+  else{await cmd('ATSH7DF');await cmd('ATCRA')}
+  if(!live.sup){const sup=new Set();for(const base of[0,0x20,0x40]){const m=parse(await cmd('01'+hx(base),4000),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===base);if(!m)break;
+    const bits=(m.data[2]<<24|m.data[3]<<16|m.data[4]<<8|m.data[5])>>>0;for(let i=0;i<32;i++)if(bits&(1<<(31-i)))sup.add(hx(base+i+1));if(!(bits&1))break}
+   live.sup=sup}
+  const list=PIDS.filter(p=>live.sup.has(p[0]));liveTiles(list);
+  $('#liveNote').textContent=`${list.length} Messwerte unterstützt. Aktualisierung laufend, nur lesend.`;
+  const rd=parse(await cmd('0101'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===1);if(rd)readyRender(readiness(...rd.data.slice(2,6)));
+  while(live.on&&st.conn){
+   for(const p of list){if(!live.on)break;
+    const m=parse(await cmd('01'+p[0],2500),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===parseInt(p[0],16));
+    if(m){const v=p[4](m.data[2],m.data[3]);live.vals[p[0]]=v;liveSet(p[0],v,p[5],p[6])}}
+   const rv=parseFloat((await cmd('ATRV')).join(''));if(rv){live.vals.RV=rv;liveSet('RV',rv,1)}
+   liveHint();
+  }
+ }catch(e){$('#liveNote').textContent='Abgebrochen: '+e.message}
+ liveStop();
+}
+function readyRender(rd){$('#liveReady').innerHTML=readyHTML(rd)}
+function liveStop(){live.on=false;clearInterval(live.timer);liveUi()}
+function liveUi(){$('#bLive').textContent=live.on?'Stopp':'Live-Daten starten';$('#bLive').classList.toggle('pri',!live.on);$('#bScan').disabled=live.on}
+
 
 /* ---------- Ereignisse ---------- */
 $('#cars').onclick=e=>{const b=e.target.closest('.car');if(!b||st.busy)return;st.car=b.dataset.k;LS.set('ad.car',st.car);ui();render();renderHist()};
@@ -605,12 +878,17 @@ $('#bConn').onclick=async()=>{
 $('#bDemo').onclick=()=>{st.demo=!st.demo;if(st.demo){if(st.conn){BLE.disconnect();st.conn=false}demo()}else{prog('')}ui()};
 $('#bScan').onclick=()=>{if(st.busy){st.busy=false;prog('Wird nach dem laufenden Schritt abgebrochen …');return}scan()};
 $('#bClear').onclick=clearDtc;
-$('#t-res').onclick=e=>{const b=e.target.closest('[data-clr]');if(b&&!st.busy)clearEcu(+b.dataset.clr);if(e.target.closest('[data-obd]')&&!st.busy)clearDtc()};
+$('#t-res').onclick=e=>{if(e.target.id==='bShare2')return share();if(e.target.id==='bRep2')return copy(report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-20000),'Bericht kopiert');const b=e.target.closest('[data-clr]');if(b&&!st.busy)clearEcu(+b.dataset.clr);if(e.target.closest('[data-obd]')&&!st.busy)clearDtc()};
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
 $('#bCopyLog').onclick=()=>copy(logTxt||'(leer)','Protokoll kopiert');
 $('#bCopyRep').onclick=()=>copy(report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-20000),'Bericht kopiert');
 $('#bClrLog').onclick=()=>{logTxt='';$('#log').textContent=''};
 $('#bProbe').onclick=probe;
+$('#bLive').onclick=liveStart;
+async function share(){const txt=report();const title='Auto-Diag Bericht '+CARS[st.car].name;
+ try{if(navigator.share){await navigator.share({title,text:txt});return}}catch(e){if(e.name==='AbortError')return}
+ const a=document.createElement('a');a.href='mailto:?subject='+encodeURIComponent(title)+'&body='+encodeURIComponent(txt.slice(0,6000));a.click()}
+$('#bShare').onclick=share;
 const sendRaw=async()=>{const c=$('#iCmd').value.trim().toUpperCase();if(!c)return;if(!st.conn)return toast('Erst den Adapter verbinden');
  if(/^0?4$|^14|^2E|^3[01B]|^2F|^ATPP|^STP?S/.test(c.replace(/\s/g,''))&&!await ask('Schreibender Befehl?','<p>Dieser Befehl kann etwas im Fahrzeug oder Adapter verändern. Wirklich senden?</p>','Senden'))return;
  await cmd(c,8000);$('#iCmd').value=''};
