@@ -125,7 +125,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag</h1>
+   <h1>Auto-Diag <small id="ver" style="font:500 13px 'Red Hat Text';opacity:.7">v1.4</small></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -900,7 +900,17 @@ if(!navigator.bluetooth)w.push('Dieser Browser kann kein Web Bluetooth. Die Verb
 else{try{if(document.featurePolicy&&!document.featurePolicy.allowsFeature('bluetooth'))w.push('Diese Ansicht blockiert Bluetooth. Öffne die App direkt in Chrome, um den Adapter zu verbinden. Der Demo-Modus geht auch hier.')}catch(e){}}
 if(w.length){$('#warn').hidden=false;$('#warn').textContent=w.join(' ')}
 ui();render();renderHist();
-try{if('serviceWorker' in navigator&&location.protocol==='https:'&&window.top===window&&/github\.io$/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+const APPV='1.4';
+try{if('serviceWorker' in navigator&&location.protocol==='https:'&&window.top===window&&/github\.io$/.test(location.hostname)){
+ const had=!!navigator.serviceWorker.controller;let reloaded=false;
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||reloaded)return;reloaded=true;LS.set('ad.upd',APPV);location.reload()});
+ navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+  const chk=()=>reg.update().catch(()=>{});chk();
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')chk()});
+  setInterval(chk,30*60*1000);
+ }).catch(()=>{});
+ const u=LS.get('ad.upd',null);if(u){LS.set('ad.upd',null);setTimeout(()=>toast('Aktualisiert auf Version '+u),400)}
+}}catch(e){}
 }
 </script>
 </body>
