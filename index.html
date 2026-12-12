@@ -82,6 +82,9 @@ main{padding:16px}
 .meta span{background:var(--bg);border-radius:6px;padding:2px 8px}
 .empty{color:var(--mute);font-size:15px;padding:10px 0}
 .none{background:var(--panel);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;color:var(--mute);font-size:15px}
+.didout{background:#0b1220;color:#c5d1ea;border-radius:12px;padding:12px;font:12px/1.4 ui-monospace,Menlo,monospace;max-height:40vh;white-space:pre-wrap;overflow-y:auto}
+#didBox select,#didBox input:not([type=checkbox]){flex:1;min-width:0}
+#didBox{border:1px solid #334155;border-radius:12px;padding:12px;margin:12px 0}#didBox h3{margin:0 0 6px}#didBox p{margin:0 0 8px;font-size:14px}
 #log{background:#0b1220;color:#c5d1ea;border-radius:12px;padding:12px;font:13px/1.45 ui-monospace,Menlo,monospace;max-height:60vh;white-space:pre-wrap;overflow-y:auto}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .row input{flex:1 1 180px;font:16px ui-monospace,monospace;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 12px}
@@ -170,6 +173,14 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
  <section id="t-log" hidden>
   <div class="row"><button id="bCopyLog">Protokoll kopieren</button><button id="bShare">Bericht teilen / mailen</button><button id="bCopyRep">Bericht für Claude kopieren</button><button id="bClrLog">Leeren</button></div>
   <div class="row"><input id="iCmd" placeholder="Eigener Befehl, z. B. ATRV oder 0101" autocomplete="off" autocapitalize="characters"><button id="bSend">Senden</button><button id="bProbe">CAN-Adressen suchen</button></div>
+  <div class="card" id="didBox">
+   <h3>Steuergerät-Werte lesen (nur lesend)</h3>
+   <p>Fragt bei einem Steuergerät alle Datenkennungen eines Bereichs ab (Dienst 22) und liest alle Speichereinträge (19 02 FF). Es wird nichts geschrieben. So finden wir heraus, wo z. B. Bremsbelag- oder Servicemeldungen stehen. Ablauf: einmal lesen, solange die Meldung aktiv ist, und später nach der Reparatur noch einmal. Die App zeigt dann, welche Werte sich geändert haben.</p>
+   <div class="row"><select id="didEcu"></select><input id="didRng" value="0100-04FF,1000-10FF,2000-2FFF,F100-F1FF" autocomplete="off" autocapitalize="characters" title="Bereiche (hex), mit Komma getrennt"></div>
+   <div class="row"><input id="didLbl" placeholder="Notiz, z. B. Bremsbelag-Warnung aktiv" autocomplete="off"><label><input type="checkbox" id="didExt"> Erweiterte Sitzung (10 03)</label></div>
+   <div class="row"><button class="pri" id="bDid">Werte lesen</button><button id="bDidCopy">Ergebnis für Claude kopieren</button></div>
+   <pre id="didOut" class="didout"></pre>
+  </div>
   <pre id="log"></pre>
  </section>
  <section id="t-live" hidden>
@@ -212,7 +223,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.6';
+const APPV='1.7';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -560,6 +571,60 @@ async function probe(){
  finally{st.busy=false;ui()}
 }
 
+/* ---------- Werte-Scan (nur lesend, Dienst 22 / 19 02 FF) ---------- */
+function didRanges(t){const out=[];for(const part of t.toUpperCase().split(/[,;\s]+/).filter(Boolean)){const m=part.match(/^([0-9A-F]{1,4})(?:-([0-9A-F]{1,4}))?$/);if(!m)throw new Error('Bereich „'+part+'“ ist kein Hex-Bereich wie 2000-2FFF');
+ const a=parseInt(m[1],16),b=parseInt(m[2]||m[1],16);if(b<a)throw new Error('Bereich „'+part+'“ ist rückwärts');out.push([a,b])}return out}
+const asc=v=>v.map(c=>c>=32&&c<127?String.fromCharCode(c):'.').join('');
+async function didRaw(c,ms){const r=await BLE.cmd(c,ms);return r.replace(/\r/g,'\n').split('\n').map(x=>x.trim()).filter(Boolean)}
+async function didScan(){
+ if(!st.conn)return toast('Erst den Adapter verbinden');
+ const e=CARS[st.car].ecus[+$('#didEcu').value];if(!e)return;
+ let rng;try{rng=didRanges($('#didRng').value)}catch(x){return toast(x.message)}
+ const n=rng.reduce((s,[a,b])=>s+b-a+1,0),ext=$('#didExt').checked;
+ const ok=await ask('Werte lesen?',`<p>${esc(e.name)}: ${n} Datenkennungen, Dauer etwa ${Math.max(1,Math.round(n*0.06/60))} bis ${Math.max(2,Math.round(n*0.15/60))} Minuten. Nur lesende Anfragen, es wird nichts verändert.</p><p><b>Nur im Stand, Zündung an.</b> Abbrechen geht jederzeit mit „Abbrechen“ oben.</p>`,'Lesen');
+ if(!ok)return;
+ st.busy=true;ui();const vals={},out=[],t0=Date.now();
+ const show=()=>{$('#didOut').textContent=out.join('\n')};
+ try{
+  await cmd('ATSP6');st.proto=6;
+  for(const c of['ATH1','ATSH'+e.tx,'ATCRA'+e.rx,'ATFCSH'+e.tx,'ATFCSD300000','ATFCSM1','ATST19'])await cmd(c);
+  out.push(`${e.name} (Anfrage ${e.tx}, Antwort ${e.rx}) · ${new Date().toLocaleString('de-DE')}${$('#didLbl').value?' · '+$('#didLbl').value:''}`);
+  if(ext){const r=parse(await cmd('1003',3000),6).find(g=>g.hdr===e.rx);out.push('Sitzung 10 03: '+(r?r.data.map(hx).join(' '):'keine Antwort'))}
+  prog('Lese alle Speichereinträge …');
+  const fr=await cmd('1902FF',6000);const fm=parse(fr,6).filter(g=>g.hdr===e.rx&&!(g.data[0]===0x7F&&g.data[2]===0x78));
+  const fp=fm.find(g=>g.data[0]===0x59);
+  if(fp){const d=fp.data,l=[];for(let i=3;i+3<d.length;i+=4)l.push(`  ${dtc2(d[i],d[i+1])}-${hx(d[i+2])} [roh ${[d[i],d[i+1],d[i+2]].map(hx).join(' ')}] Status ${hx(d[i+3])}`);out.push(`Speichereinträge 19 02 FF: ${l.length}`,...l)}
+  else out.push('Speichereinträge 19 02 FF: '+(fm.map(g=>g.data.map(hx).join(' ')).join(' | ')||'keine Antwort'));
+  out.push('Datenkennungen mit Antwort (DID = Wert hex | Text):');show();
+  let done=0,last=Date.now(),noAns=0;
+  outer:for(const[a,b]of rng)for(let d=a;d<=b;d++){
+   if(!st.busy){out.push('# abgebrochen');break outer}
+   if(ext&&Date.now()-last>2000){await didRaw('3E00',800);last=Date.now()}
+   const did=d.toString(16).toUpperCase().padStart(4,'0');
+   const r=await didRaw('22'+did,1500);done++;
+   const m=parse(r,6).filter(g=>g.hdr===e.rx);
+   const pos=m.find(g=>g.data[0]===0x62&&g.data[1]===(d>>8)&&g.data[2]===(d&255));
+   if(pos){const v=pos.data.slice(3);vals[did]=v.map(hx).join(' ');out.push(`  ${did} = ${vals[did]} | ${asc(v)}`);show()}
+   else if(m.some(g=>g.data[0]===0x7F&&g.data[2]===0x78))out.push(`  ${did} = (verzögert, nicht erfasst)`);
+   noAns=m.length?0:noAns+1;
+   if(noAns>=25){out.push('# 25 Anfragen ohne Antwort, Steuergerät reagiert nicht mehr. Abgebrochen.');break outer}
+   if(done%20===0)prog(`${e.name}: ${done}/${n} geprüft, ${Object.keys(vals).length} Werte gefunden …`);
+  }
+  if(ext)await cmd('1001',2000);
+  out.push(`${Object.keys(vals).length} Werte aus ${done} Anfragen in ${Math.round((Date.now()-t0)/1000)} s.`);
+  const key='ad.did.'+st.car+'.'+e.tx,hist=LS.get(key,[]),prev=hist[0];
+  if(prev){const ch=[];const ks=new Set([...Object.keys(prev.vals),...Object.keys(vals)]);
+   for(const k of [...ks].sort()){if(!(k in vals)&&!rangeHas(rng,k))continue;if(prev.vals[k]!==vals[k])ch.push(`  ${k}: ${prev.vals[k]||'(fehlte)'}  →  ${vals[k]||'(fehlt jetzt)'}`)}
+   out.push('',`Unterschiede zum letzten Lauf (${new Date(prev.t).toLocaleString('de-DE')}${prev.lbl?' · '+prev.lbl:''}): ${ch.length}`,...ch)}
+  hist.unshift({t:t0,lbl:$('#didLbl').value,vals});LS.set(key,hist.slice(0,5));
+  log('# Werte-Scan '+e.name+'\n'+out.join('\n'));
+  prog(`Fertig: ${Object.keys(vals).length} Werte gefunden.`);
+ }catch(x){out.push('# Fehler: '+x.message);prog('Abgebrochen: '+x.message)}
+ finally{show();try{await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');await cmd('ATSP0')}catch(x){}st.busy=false;ui()}
+}
+function rangeHas(rng,k){const d=parseInt(k,16);return rng.some(([a,b])=>d>=a&&d<=b)}
+function didEcus(){const c=CARS[st.car];$('#didEcu').innerHTML=c.ecus.map((e,i)=>`<option value="${i}"${/Kombi/.test(e.name)?' selected':''}>${esc(e.name)}</option>`).join('')}
+
 /* ---------- Demo ---------- */
 function demo(){
  const t=Date.now();
@@ -629,7 +694,8 @@ function ui(){
  $('#bConn').textContent=st.conn?'Trennen':'Adapter verbinden';
  $('#bDemo').textContent=st.demo?'Demo aus':'Demo';
  $('#bScan').textContent=st.busy?'Abbrechen':'Fehlerspeicher auslesen';
- for(const b of['#bClear','#bConn','#bDemo','#bSend','#bProbe'])$(b).disabled=st.busy;
+ for(const b of['#bClear','#bConn','#bDemo','#bSend','#bProbe','#bDid'])$(b).disabled=st.busy;
+ if($('#didEcu').dataset.car!==st.car){$('#didEcu').dataset.car=st.car;didEcus()}
 }
 function tab(t){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));['res','live','log','hist','help'].forEach(x=>$('#t-'+x).hidden=x!==t);if(t!=='live'&&live.on)liveStop()}
 function report(){
@@ -901,6 +967,8 @@ $('#bCopyLog').onclick=()=>copy(logTxt||'(leer)','Protokoll kopiert');
 $('#bCopyRep').onclick=()=>copy(report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-20000),'Bericht kopiert');
 $('#bClrLog').onclick=()=>{logTxt='';$('#log').textContent=''};
 $('#bProbe').onclick=probe;
+$('#bDid').onclick=didScan;
+$('#bDidCopy').onclick=()=>copy('Auto-Diag Werte-Scan v'+APPV+' · '+CARS[st.car].name+'\n'+($('#didOut').textContent||'(noch kein Ergebnis)'),'Ergebnis kopiert');
 $('#bLive').onclick=liveStart;
 async function share(){const txt=report();const title='Auto-Diag Bericht '+CARS[st.car].name;
  try{if(navigator.share){await navigator.share({title,text:txt});return}}catch(e){if(e.name==='AbortError')return}
