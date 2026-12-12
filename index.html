@@ -125,7 +125,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <small id="ver" style="font:500 13px 'Red Hat Text';opacity:.7">v1.4</small></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.5</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -900,7 +900,7 @@ if(!navigator.bluetooth)w.push('Dieser Browser kann kein Web Bluetooth. Die Verb
 else{try{if(document.featurePolicy&&!document.featurePolicy.allowsFeature('bluetooth'))w.push('Diese Ansicht blockiert Bluetooth. Öffne die App direkt in Chrome, um den Adapter zu verbinden. Der Demo-Modus geht auch hier.')}catch(e){}}
 if(w.length){$('#warn').hidden=false;$('#warn').textContent=w.join(' ')}
 ui();render();renderHist();
-const APPV='1.4';
+const APPV='1.5';
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&window.top===window&&/github\.io$/.test(location.hostname)){
  const had=!!navigator.serviceWorker.controller;let reloaded=false;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||reloaded)return;reloaded=true;LS.set('ad.upd',APPV);location.reload()});
