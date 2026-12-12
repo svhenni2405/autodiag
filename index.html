@@ -125,7 +125,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.5</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.6</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -151,7 +151,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
   <div class="panel">
    <div class="kpis" id="kpis"></div>
    <div class="sevbar" id="sevbar"></div>
-   <div class="legend"><span><i style="background:var(--hi)"></i>Hoch: bald in die Werkstatt</span><span><i style="background:var(--mid)"></i>Mittel: beobachten</span><span><i style="background:var(--lo)"></i>Niedrig: Info</span></div>
+   <div class="legend"><span><i style="background:var(--hi)"></i>Hoch: bald in die Werkstatt</span><span><i style="background:var(--mid)"></i>Mittel: beobachten</span><span><i style="background:var(--lo)"></i>Niedrig: Info</span><span><i style="background:#868e96"></i>Unklar: Herstellercode</span></div>
    <div class="opts">
     <label><input type="checkbox" id="oExt" checked> Weitere Steuergeräte abfragen (experimentell)</label>
    </div>
@@ -212,6 +212,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const APPV='1.6';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -322,7 +323,9 @@ const AREA={
  P:['Antrieb',{'0':'Kraftstoff, Luft, Abgas','1':'Kraftstoff- und Luftzumessung','2':'Kraftstoff- und Luftzumessung, Einspritzung','3':'Zündung, Zündaussetzer','4':'Abgasreinigung','5':'Geschwindigkeit, Leerlauf, Eingänge','6':'Steuergerät, Ausgänge','7':'Getriebe','8':'Getriebe','9':'Getriebe','A':'Hybridantrieb','B':'Hybridantrieb','C':'Hybridantrieb'}],
  C:['Fahrwerk (ABS, ESP, Lenkung)'],B:['Karosserie (Airbag, Komfort, Licht)'],U:['Datenbus und Kommunikation']
 };
+const isSae=e=>!e||e.src==='OBD2'||e.tx==='7E0'||e.tx==='7E1'||/^(Motor|Getriebe|0[12] )/.test(e.name);
 function describe(code,ecu){
+ if(!isSae(ecu))return{sev:ecu.airbag?3:0,oem:true,title:'Herstellercode, Bedeutung nicht hinterlegt',tip:`Dieser Code folgt dem eigenen Schema des Herstellers. Die Buchstaben-Lesart sieht aus wie ein OBD2-Code, bedeutet hier aber etwas anderes. Zum Nachschlagen „${CARS[st.car].name} ${code.replace('-','')}“ suchen oder den Bericht an Claude schicken.`};
  const base=code.slice(0,5),d=DB[base];
  if(d)return{sev:ecu&&ecu.airbag?3:d[0],title:d[1],tip:d[2]};
  const L=code[0],a=AREA[L],own=code[1]==='1'||code[1]==='3'||(L==='P'&&code[1]==='2'&&false);
@@ -335,7 +338,7 @@ function describe(code,ecu){
  if(ecu&&ecu.airbag)sev=3;
  return{sev,title:`${own?'Herstellerspezifisch: ':''}${area}`,tip:own?'Herstellercode. Für die genaue Bedeutung den Code mit Fahrzeug suchen oder Claude fragen.':'Kein Klartext hinterlegt. Bereich siehe Titel.'};
 }
-const SEV={3:['Hoch','var(--hi)'],2:['Mittel','var(--mid)'],1:['Niedrig','var(--lo)']};
+const SEV={3:['Hoch','var(--hi)'],2:['Mittel','var(--mid)'],1:['Niedrig','var(--lo)'],0:['Unklar','#868e96']};
 
 /* ---------- Zustand ---------- */
 const st={car:LS.get('ad.car','clk'),conn:false,demo:false,busy:false,proto:null,res:LS.get('ad.last',{})};
@@ -430,6 +433,7 @@ async function readObd(res){
  }
  prog('Lese Motorstatus …');
  const m1=parse(await cmd('0101'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===1);
+ const rp=parse(await cmd('010C'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0C);if(rp)res.rpm=(256*rp.data[2]+rp.data[3])/4;
  if(m1){res.mil=!!(m1.data[2]&0x80);res.milCount=m1.data[2]&0x7f;res.ready=readiness(...m1.data.slice(2,6))}
  if(Object.values(ecus).some(e=>e.dtcs.length)){prog('Lese Momentaufnahme beim Fehler …');
   const f=parse(await cmd('020200',4000),st.proto).find(g=>g.data[0]===0x42&&g.data[1]===2);
@@ -445,19 +449,22 @@ async function readObd(res){
 
 async function readUdsEcu(e,order){
  await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1');
- let reason='keine Antwort';
+ let reason='keine Antwort';const raw=[];
  for(const p of order){
   const r=await cmd(p==='uds'?'19020D':'1802FF00',6000);
-  const msgs=parse(r,st.proto).filter(g=>!(g.data[0]===0x7F&&g.data[2]===0x78));
+  const all=parse(r,st.proto),msgs=all.filter(g=>g.hdr===e.rx&&!(g.data[0]===0x7F&&g.data[2]===0x78));
+  const foreign=[...new Set(all.filter(g=>g.hdr!==e.rx).map(g=>g.hdr))];
+  if(foreign.length)log(`# Achtung: Antworten von fremden Adressen ${foreign.join(', ')} ignoriert (erwartet ${e.rx})`);
+  raw.push(`${p==='uds'?'19 02 0D':'18 02 FF 00'} -> ${r.join(' | ')||'(leer)'}`);
   const pos=msgs.find(g=>g.data[0]===(p==='uds'?0x59:0x58));
   if(pos){const d=pos.data,dtcs=[];
    if(p==='uds'){for(let i=3;i+3<d.length;i+=4){const code=dtc2(d[i],d[i+1])+'-'+hx(d[i+2]),s=d[i+3],stt=[];
-     if(s&1)stt.push('aktiv');if(s&8)stt.push('gespeichert');if(s&4)stt.push('ausstehend');if(!stt.length)stt.push('Status '+hx(s));dtcs.push({code,status:stt,raw:hx(s)})}}
-   else{for(let i=2;i+2<d.length;i+=3){const code=dtc2(d[i],d[i+1]);dtcs.push({code,status:['gespeichert'],raw:hx(d[i+2])})}}
-   return{ok:true,proto:p.toUpperCase(),dtcs}}
+     if(s&1)stt.push('aktiv');if(s&8)stt.push('gespeichert');if(s&4)stt.push('ausstehend');if(!stt.length)stt.push('Status '+hx(s));dtcs.push({code,status:stt,raw:hx(s),hex:[d[i],d[i+1],d[i+2]].map(hx).join(' ')})}}
+   else{for(let i=2;i+2<d.length;i+=3){const code=dtc2(d[i],d[i+1]);dtcs.push({code,status:['gespeichert'],raw:hx(d[i+2]),hex:[d[i],d[i+1]].map(hx).join(' ')})}}
+   return{ok:true,proto:p.toUpperCase(),dtcs,raw}}
   const neg=msgs.find(g=>g.data[0]===0x7F);if(neg)reason='lehnt Anfrage ab (Code '+hx(neg.data[2])+')';
  }
- return{ok:false,reason,dtcs:[]};
+ return{ok:false,reason,dtcs:[],raw};
 }
 async function readExt(res){
  const car=CARS[st.car];let forced=false;
@@ -467,7 +474,7 @@ async function readExt(res){
  for(const e of car.ecus){i++;prog(`Steuergerät ${i}/${car.ecus.length}: ${e.name} …`);
   if(!st.busy)break;
   const r=await readUdsEcu(e,car.order);
-  res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,tx:e.tx,rx:e.rx,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
+  res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,tx:e.tx,rx:e.rx,raw:r.raw,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
  }
  await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
  if(forced){await cmd('ATSP0');await cmd('0100',15000)}
@@ -579,9 +586,9 @@ function demo(){
 function all(r){const out=[];(r?.ecus||[]).forEach(e=>e.dtcs.forEach(d=>out.push({...d,ecu:e,...describe(d.code,e)})));return out}
 function render(){
  const r=st.res[st.car],L=all(r);
- const n={3:0,2:0,1:0};L.forEach(d=>n[d.sev]++);
+ const n={3:0,2:0,1:0,0:0};L.forEach(d=>n[d.sev]++);
  const tot=L.length,top=n[3]?3:n[2]?2:n[1]?1:0;
- const col=top?SEV[top][1]:'var(--ok)';
+ const col=top?SEV[top][1]:tot?SEV[0][1]:'var(--ok)';
  const frac=r?Math.min(1,tot/8):0;
  const a=Math.PI*(1-frac),x=100+80*Math.cos(a),y=110-80*Math.sin(a);
  $('#ring').innerHTML=`<path d="M20 110 A80 80 0 0 1 180 110" fill="none" stroke="var(--line)" stroke-width="16" stroke-linecap="round"/>`+
@@ -590,7 +597,7 @@ function render(){
   `<text x="100" y="124" text-anchor="middle" font-size="13" fill="var(--mute)">${r?(tot===1?'Fehlereintrag':'Fehlereinträge'):'noch nicht gelesen'}</text>`;
  const car=CARS[st.car];
  if(!r){$('#hTitle').textContent='Noch kein Scan';$('#hSub').textContent=`${car.name}: Adapter verbinden und Fehlerspeicher auslesen, oder „Demo“ antippen.`}
- else{$('#hTitle').textContent=!tot?'Keine Fehler gespeichert':n[3]?`${n[3]} ${n[3]>1?'Fehler':'Fehler'} mit hoher Priorität`:'Nur leichte bis mittlere Fehler';
+ else{$('#hTitle').textContent=!tot?'Keine Fehler gespeichert':n[3]?`${n[3]} Fehler mit hoher Priorität`:(n[2]||n[1])?'Nur leichte bis mittlere Fehler':'Nur Herstellercodes ohne Klartext';
   $('#hSub').textContent=`${r.demo?'Demo-Daten · ':''}${new Date(r.time).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})}`}
  const reach=r?r.ecus.filter(e=>e.ok).length:0;
  const K=[
@@ -600,14 +607,14 @@ function render(){
   ['Protokoll',r?.proto?r.proto.split(' (')[0]:'–',r?.vin?`FIN ${r.vin}`:'Fahrzeugbus']
  ];
  $('#kpis').innerHTML=K.map(k=>`<div class="kpi"><span>${esc(k[0])}</span><b ${k[0]==='Motorlampe'&&r?.mil?'style="color:var(--hi)"':''}>${esc(k[1])}</b><small>${esc(k[2])}</small></div>`).join('');
- $('#sevbar').innerHTML=tot?[3,2,1].map(s=>`<i style="width:${n[s]/tot*100}%;background:${SEV[s][1]}"></i>`).join(''):'';
+ $('#sevbar').innerHTML=tot?[3,2,1,0].map(s=>`<i style="width:${n[s]/tot*100}%;background:${SEV[s][1]}"></i>`).join(''):'';
  const el=$('#t-res');
  if(!r){el.innerHTML=`<p class="empty">Noch keine Daten für ${esc(car.name)}.</p>`;return}
  el.innerHTML=assessHTML(r)+ffHTML(r)+readyHTML(r.ready)+'<h3 class="lg">Fehlerspeicher nach Steuergerät</h3>'+r.ecus.map((e,ix)=>{
   const ds=L.filter(d=>d.ecu===e).sort((a,b)=>b.sev-a.sev);
   return`<div class="ecu"><div class="ecuh"><h3>${esc(e.name)}${e.exp?'<span class="tag exp">experimentell</span>':''}</h3><div class="r"><small>${e.ok?esc(e.src)+' · '+ds.length+' Einträge':'nicht erreicht: '+esc(e.reason||'')}</small>${e.ok&&ds.length?(e.exp?`<button data-clr="${ix}">Fehler löschen</button>`:e.src==='OBD2'?'<button data-obd="1">Fehler löschen</button>':''):''}</div></div>`+
    (!e.ok?`<div class="none">Keine Antwort. Bei diesem Baujahr eventuell nicht über die OBD-Buchse erreichbar.</div>`:!ds.length?`<div class="none">Keine Fehler gespeichert.</div>`:
-   `<div class="dtcs">${ds.map(d=>`<article class="dtc" style="--c:${SEV[d.sev][1]}"><header><span class="code">${esc(d.code)}</span><span class="sev">${SEV[d.sev][0]}</span></header><h4>${esc(d.title)}</h4><p class="tip">${esc(d.tip)}</p><div class="meta">${d.status.map(s=>`<span>${esc(s)}</span>`).join('')}${d.raw?`<span>Status ${esc(d.raw)}</span>`:''}</div></article>`).join('')}</div>`)+'</div>'}).join('')+
+   `<div class="dtcs">${ds.map(d=>`<article class="dtc" style="--c:${SEV[d.sev][1]}"><header><span class="code">${esc(d.code)}</span><span class="sev">${SEV[d.sev][0]}</span></header><h4>${esc(d.title)}</h4><p class="tip">${esc(d.tip)}</p><div class="meta">${d.status.map(s=>`<span>${esc(s)}</span>`).join('')}${d.hex?`<span>Roh ${esc(d.hex)}</span>`:''}${d.raw?`<span>Status ${esc(d.raw)}</span>`:''}</div></article>`).join('')}</div>`)+'</div>'}).join('')+
   (r.demo?'<p class="empty">Beispieldaten, nicht von deinem Auto.</p>':'');
 }
 function renderHist(){
@@ -631,7 +638,8 @@ function report(){
   ...(assess(r)||[]).map(x=>`Einschätzung: ${x.k.t} [${URG[x.k.u][0]}] Codes ${x.codes.join(', ')}${x.c?` · ca. ${x.c[0]}–${x.c[1]} € frei / ${x.c[2]}–${x.c[3]} € Vertrag`:''}`),
   ...(r.ready?[`AU-Bereitschaft: ${r.ready.list.map(x=>x.n+(x.ok?' ok':' offen')).join(', ')}`]:[]),
   ...(r.ff?[`Momentaufnahme ${r.ff.dtc}: ${Object.entries(r.ff.vals).map(([p,v])=>PIDM[p][1]+' '+fmt(v,PIDM[p][5])+' '+PIDM[p][2]).join(', ')}`]:[]),
-  ...r.ecus.map(e=>`\n[${e.name}] ${e.ok?e.src:'nicht erreicht: '+(e.reason||'')}\n`+e.dtcs.map(d=>{const x=describe(d.code,e);return`  ${d.code} (${d.status.join(', ')}${d.raw?', '+d.raw:''}) ${SEV[x.sev][0]}: ${x.title}`}).join('\n'))].join('\n');
+  `Drehzahl beim Scan: ${r.rpm!=null?Math.round(r.rpm)+' /min':'-'} · App v${APPV}`,
+  ...r.ecus.map(e=>`\n[${e.name}] ${e.ok?e.src:'nicht erreicht: '+(e.reason||'')}${e.tx?` (Anfrage ${e.tx}, Antwort erwartet ${e.rx})`:''}\n`+e.dtcs.map(d=>{const x=describe(d.code,e);return`  ${d.code}${d.hex?' [roh '+d.hex+']':''} (${d.status.join(', ')}${d.raw?', Status '+d.raw:''}) ${SEV[x.sev][0]}: ${x.title}`}).join('\n')+(e.raw&&e.raw.length?'\n'+e.raw.map(l=>'  roh: '+l).join('\n'):''))].join('\n');
 }
 async function copy(s,msg){try{await navigator.clipboard.writeText(s);toast(msg)}catch(e){toast('Kopieren nicht erlaubt')}}
 
@@ -690,9 +698,9 @@ function readyHTML(rd){
 
 /* ---------- Wissensbasis Gesamteinschätzung ---------- */
 // Kosten: [frei von, frei bis, Vertrag von, Vertrag bis] in Euro inkl. Teile und Arbeit
-const P=(...re)=>it=>re.some(r=>r.test(it.b));
+const P=(...re)=>it=>it.sae&&re.some(r=>r.test(it.b));
 const KB=[
- {id:'volt',t:'Unterspannung: Batterie schwach',when:(I,c)=>(I.filter(x=>x.b[0]==='U').length>=3||I.some(x=>/^P056[12]/.test(x.b)))&&(c.volt==null||c.volt<12.5||I.filter(x=>x.b[0]==='U').length>=3),m:it=>it.b[0]==='U'||/^P056[12]/.test(it.b),u:2,
+ {id:'volt',t:'Unterspannung: Batterie schwach',when:(I,c)=>(I.filter(x=>x.sae&&x.b[0]==='U').length>=3||I.some(x=>x.sae&&/^P056[12]/.test(x.b)))&&(c.volt==null||c.volt<12.5||I.filter(x=>x.sae&&x.b[0]==='U').length>=3),m:it=>it.sae&&(it.b[0]==='U'||/^P056[12]/.test(it.b)),u:2,
   why:'Viele Kommunikationsfehler gleichzeitig entstehen fast immer durch eine schwache Batterie oder Unterspannung beim Start, nicht durch defekte Steuergeräte.',
   todo:'Batterie laden und testen lassen (Ruhespannung über 12,5 V). Danach Fehler löschen und beobachten, ob sie zurückkommen.',c:{clk:[120,220,200,350],kodiaq:[180,300,280,450]},note:{kodiaq:'Kodiaq mit Start-Stopp braucht eine AGM- oder EFB-Batterie, die am Steuergerät angemeldet wird.'}},
  {id:'leak2',t:'Falschluft oder Luftmassenmesser',need:[P(/^P0170|^P0171|^P2187|^P2177/),P(/^P0173|^P0174|^P2189|^P2179/)],m:P(/^P017[0-5]|^P21[78][79]/),u:2,
@@ -753,22 +761,22 @@ const KB=[
   todo:'Ölstand und Ölzustand sofort prüfen lassen, hart beschleunigen vermeiden. Ein frühzeitiger Ölwechsel rettet manchmal noch das Getriebe.',c:{clk:[300,2500,600,4000],kodiaq:[400,2500,800,4500]},note:{kodiaq:'Beim DSG steckt oft die Mechatronik dahinter, Tausch 1.200 bis 2.500 €.'}},
  {id:'dsg',t:'DSG-Getriebe / Mechatronik',car:'kodiaq',m:it=>/Getriebe/.test(it.e)&&it.b[0]==='P',u:2,
   why:'Das Getriebesteuergerät meldet einen Fehler. Beim DSG liegt die Ursache häufig in der Mechatronik oder in Sensoren.',todo:'Wartung prüfen: DSG-Öl alle 60.000 km (nasse Kupplung). Ruckeln beim Anfahren ist ein Warnzeichen.',c:{kodiaq:[200,2500,400,3500]}},
- {id:'abs',t:'ABS/ESP: meist Raddrehzahlsensor',m:it=>it.b[0]==='C'||/ABS|ESC|Brems/.test(it.e)&&it.b[0]!=='U',u:2,
+ {id:'abs',t:'ABS/ESP: meist Raddrehzahlsensor',m:it=>it.sae&&it.b[0]==='C',u:2,
   why:'Fehler im Fahrwerksbereich sind meistens ein Raddrehzahlsensor oder Rost am Sensorring. Seltener steckt das ABS-Steuergerät dahinter.',
   todo:'Wenn ABS- oder ESP-Lampe leuchtet: Die normale Bremse funktioniert, ABS und ESP aber nicht. Bald prüfen lassen.',c:{clk:[80,300,200,500],kodiaq:[100,350,250,600]},note:{clk:'Ein defektes ESP-Hydroaggregat kostet beim W209 800 bis 2.000 €, kommt aber seltener vor.'}},
  {id:'srs',t:'Airbag-System',m:it=>it.air||/^B00/.test(it.b),u:3,
   why:'Ein Fehler im Rückhaltesystem. Meist steckt ein Wackelkontakt am Sitzstecker oder Gurtschloss dahinter, oder die Wickelfeder im Lenkrad.',
   todo:'Wenn die Airbag-Lampe leuchtet, lösen die Airbags im Unfall womöglich nicht aus. Bald in die Werkstatt. Nicht selbst an Airbag-Steckern arbeiten.',c:{all:[50,450,150,900]}},
- {id:'body',t:'Komfort, Licht und Bordnetz',m:it=>it.b[0]==='B',u:1,
+ {id:'body',t:'Komfort, Licht und Bordnetz',m:it=>it.sae&&it.b[0]==='B',u:1,
   why:'Fehler aus der Karosserie-Elektronik: Leuchtmittel, Schalter, Türkontakte, Sensoren. Meist nicht sicherheitsrelevant.',todo:'Herstellercode mit Fahrzeug suchen oder den Bericht an Claude schicken.',c:{all:[20,300,80,500]}},
- {id:'comm',t:'Einzelne Kommunikationsfehler',m:it=>it.b[0]==='U',u:1,
+ {id:'comm',t:'Einzelne Kommunikationsfehler',m:it=>it.sae&&it.b[0]==='U',u:1,
   why:'Ein oder zwei Bus-Fehler ohne weitere Symptome stammen meist von einem kurzen Spannungseinbruch, etwa beim Starten.',todo:'Löschen und beobachten. Kommen sie zurück, Batterie und Massepunkte prüfen.',c:{all:[0,150,100,300]}},
 ];
 function assess(r){
  if(!r)return null;
  const seen={},I=[];
  for(const e of r.ecus)for(const d of e.dtcs){const b=d.code.slice(0,5),k=b+'|'+(e.airbag?1:0);if(seen[k])continue;seen[k]=1;
-  I.push({b,code:d.code,e:e.name,air:!!e.airbag,st:d.status})}
+  I.push({b,code:d.code,e:e.name,air:!!e.airbag,st:d.status,sae:isSae(e)})}
  const ctx={volt:r.volt},used=new Set(),out=[];
  for(const k of KB){
   if(k.car&&k.car!==r.car)continue;
@@ -780,7 +788,16 @@ function assess(r){
   out.push({k,codes:[...new Set(hit.map(x=>x.b))],c,note:k.note&&k.note[r.car]});
  }
  const rest=I.filter(it=>!used.has(it));
- if(rest.length)out.push({k:{t:'Ohne Zuordnung',u:1,why:'Für diese Codes gibt es in der Offline-Wissensbasis keine Regel.',todo:'Für eine genauere Einschätzung den Bericht an Claude schicken.'},codes:[...new Set(rest.map(x=>x.b))],c:null});
+ const restS=rest.filter(it=>it.sae);
+ if(restS.length)out.push({k:{t:'Ohne Zuordnung',u:1,why:'Für diese Codes gibt es in der Offline-Wissensbasis keine Regel.',todo:'Für eine genauere Einschätzung den Bericht an Claude schicken.'},codes:[...new Set(restS.map(x=>x.code))],c:null});
+ const byE={};rest.filter(it=>!it.sae).forEach(it=>(byE[it.e]=byE[it.e]||[]).push(it));
+ for(const[en,its]of Object.entries(byE)){const act=its.some(x=>x.st.includes('aktiv'));
+  out.push({k:{t:`Herstellercode im Steuergerät ${en}`,u:act?2:1,why:'Der Code folgt dem eigenen Schema des Herstellers. Die App kennt seine Bedeutung nicht und deutet ihn deshalb nicht als OBD2-Fehler.',
+   todo:act?'Der Fehler ist gerade aktiv. Bericht an Claude schicken oder den Code mit Fahrzeugmodell nachschlagen.':'Nur gespeichert, aktuell nicht aktiv. Oft ein alter Eintrag, zum Beispiel von einem Spannungseinbruch. Löschen und beobachten, ob er wiederkommt.'},codes:[...new Set(its.map(x=>x.code))],c:null})}
+ if(r.volt!=null&&!out.some(x=>x.k.id==='volt')){const run=r.rpm>400,v=r.volt;
+  if(!run&&v<12.2)out.push({k:{id:'bat',t:'Batterie schwach',u:v<11.9?2:1,why:`Gemessen wurden ${fmt(v,1)} V bei stehendem Motor. Eine gesunde, volle Batterie liegt bei 12,4 bis 12,7 V, mit eingeschalteter Zündung etwas darunter. Unter 12,2 V ist sie zu etwa der Hälfte entladen oder gealtert.`,
+   todo:'Batterie über Nacht mit Ladegerät voll laden, nach ein paar Stunden Ruhe nachmessen. Bleibt sie unter 12,4 V, Batterie testen lassen. Eine schwache Batterie erzeugt sporadische Kommunikationsfehler in vielen Steuergeräten und lässt Start-Stopp ausfallen.'},codes:[],c:r.car==='kodiaq'?[180,300,280,450]:[120,220,200,350],note:r.car==='kodiaq'?'Kosten gelten nur für den Fall, dass ein Tausch nötig ist. Beim Kodiaq muss die neue Batterie (AGM/EFB) am Steuergerät angemeldet werden.':'Kosten gelten nur für den Fall, dass ein Tausch nötig ist.'});
+  if(run&&v<13.2)out.push({k:{id:'alt',t:'Lichtmaschine lädt zu wenig',u:2,why:`Bei laufendem Motor nur ${fmt(v,1)} V. Normal sind 13,8 bis 14,7 V.`,todo:'Ladespannung in der Werkstatt prüfen lassen (Lichtmaschine, Regler, Keilrippenriemen).'},codes:[],c:r.car==='kodiaq'?[350,800,600,1300]:[300,700,500,1100]})}
  out.sort((a,b)=>b.k.u-a.k.u);
  return out;
 }
@@ -795,7 +812,7 @@ function assessHTML(r){
  <p class="lead">${A.length===1?'Alle Einträge gehen auf eine wahrscheinliche Ursache zurück':`${A.length} wahrscheinliche Ursachen`}. Am wichtigsten: <b>${esc(top.t)}</b>.${priced.length?` Wenn alles gemacht wird, kostet es geschätzt <b>${eur(sum[0])} bis ${eur(sum[1])}</b> in einer freien Werkstatt und ${eur(sum[2])} bis ${eur(sum[3])} in der Vertragswerkstatt.`:''}</p>
  <div class="finds">${A.map(x=>`<article class="find" style="--c:${URG[x.k.u][1]}">
   <header><h4>${esc(x.k.t)}</h4><span class="sev">${URG[x.k.u][0]}</span></header>
-  <div class="chips">${x.codes.map(c=>`<span class="chip">${esc(c)}</span>`).join('')}</div>
+  ${x.codes.length?`<div class="chips">${x.codes.map(c=>`<span class="chip">${esc(c)}</span>`).join('')}</div>`:''}
   <p>${esc(x.k.why)}</p><p class="tip"><b>Was tun:</b> ${esc(x.k.todo)}</p>${x.note?`<p class="tip">${esc(x.note)}</p>`:''}
   ${x.c?`<div class="cost"><div><span>Freie Werkstatt</span><b>${eur(x.c[0])} – ${eur(x.c[1])}</b><i style="margin-left:${x.c[0]/40}%;width:${Math.max(1,(x.c[1]-x.c[0])/40)}%"></i></div><div><span>Vertragswerkstatt</span><b>${eur(x.c[2])} – ${eur(x.c[3])}</b><i style="margin-left:${x.c[2]/40}%;width:${Math.max(1,(x.c[3]-x.c[2])/40)}%"></i></div></div>`:''}
  </article>`).join('')}</div>
@@ -900,7 +917,7 @@ if(!navigator.bluetooth)w.push('Dieser Browser kann kein Web Bluetooth. Die Verb
 else{try{if(document.featurePolicy&&!document.featurePolicy.allowsFeature('bluetooth'))w.push('Diese Ansicht blockiert Bluetooth. Öffne die App direkt in Chrome, um den Adapter zu verbinden. Der Demo-Modus geht auch hier.')}catch(e){}}
 if(w.length){$('#warn').hidden=false;$('#warn').textContent=w.join(' ')}
 ui();render();renderHist();
-const APPV='1.5';
+
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&window.top===window&&/github\.io$/.test(location.hostname)){
  const had=!!navigator.serviceWorker.controller;let reloaded=false;
  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!had||reloaded)return;reloaded=true;LS.set('ad.upd',APPV);location.reload()});
