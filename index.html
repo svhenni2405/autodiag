@@ -223,7 +223,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.7';
+const APPV='1.7.1';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -412,6 +412,7 @@ function parse(lines,proto){
 }
 const hx=n=>n.toString(16).toUpperCase().padStart(2,'0');
 function dtc2(a,b){return 'PCBU'[a>>6]+((a>>4)&3)+hx(a&15)[1]+hx(b)}
+const eng=l=>l.find(g=>g.hdr==='7E8'||g.hdr==='10')||l[0];
 const OBD_ECU={'7E8':'Motor','7E9':'Getriebe','7EA':'Steuergerät 7EA','7EB':'Steuergerät 7EB','10':'Motor','18':'Getriebe','11':'Motor (2)','28':'Bremsen/ABS'};
 
 /* ---------- Scan ---------- */
@@ -443,8 +444,8 @@ async function readObd(res){
    for(let i=0;i+1<d.length;i+=2){if(d[i]||d[i+1])add(g.hdr,dtc2(d[i],d[i+1]),s)}}
  }
  prog('Lese Motorstatus …');
- const m1=parse(await cmd('0101'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===1);
- const rp=parse(await cmd('010C'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0C);if(rp)res.rpm=(256*rp.data[2]+rp.data[3])/4;
+ const m1=eng(parse(await cmd('0101'),st.proto).filter(g=>g.data[0]===0x41&&g.data[1]===1));
+ const rp=eng(parse(await cmd('010C'),st.proto).filter(g=>g.data[0]===0x41&&g.data[1]===0x0C));if(rp)res.rpm=(256*rp.data[2]+rp.data[3])/4;
  if(m1){res.mil=!!(m1.data[2]&0x80);res.milCount=m1.data[2]&0x7f;res.ready=readiness(...m1.data.slice(2,6))}
  if(Object.values(ecus).some(e=>e.dtcs.length)){prog('Lese Momentaufnahme beim Fehler …');
   const f=parse(await cmd('020200',4000),st.proto).find(g=>g.data[0]===0x42&&g.data[1]===2);
@@ -928,15 +929,15 @@ async function liveStart(){
  try{
   if(!st.proto){const i=await init();if(!i.ok){$('#liveNote').textContent='Keine Antwort vom Fahrzeug.';return liveStop()}}
   else{await cmd('ATSH7DF');await cmd('ATCRA')}
-  if(!live.sup){const sup=new Set();for(const base of[0,0x20,0x40]){const m=parse(await cmd('01'+hx(base),4000),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===base);if(!m)break;
+  if(!live.sup){const sup=new Set();for(const base of[0,0x20,0x40]){const m=eng(parse(await cmd('01'+hx(base),4000),st.proto).filter(g=>g.data[0]===0x41&&g.data[1]===base));if(!m)break;
     const bits=(m.data[2]<<24|m.data[3]<<16|m.data[4]<<8|m.data[5])>>>0;for(let i=0;i<32;i++)if(bits&(1<<(31-i)))sup.add(hx(base+i+1));if(!(bits&1))break}
    live.sup=sup}
   const list=PIDS.filter(p=>live.sup.has(p[0]));liveTiles(list);
   $('#liveNote').textContent=`${list.length} Messwerte unterstützt. Aktualisierung laufend, nur lesend.`;
-  const rd=parse(await cmd('0101'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===1);if(rd)readyRender(readiness(...rd.data.slice(2,6)));
+  const rd=eng(parse(await cmd('0101'),st.proto).filter(g=>g.data[0]===0x41&&g.data[1]===1));if(rd)readyRender(readiness(...rd.data.slice(2,6)));
   while(live.on&&st.conn){
    for(const p of list){if(!live.on)break;
-    const m=parse(await cmd('01'+p[0],2500),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===parseInt(p[0],16));
+    const m=eng(parse(await cmd('01'+p[0],2500),st.proto).filter(g=>g.data[0]===0x41&&g.data[1]===parseInt(p[0],16)));
     if(m){const v=p[4](m.data[2],m.data[3]);live.vals[p[0]]=v;liveSet(p[0],v,p[5],p[6])}}
    const rv=parseFloat((await cmd('ATRV')).join(''));if(rv){live.vals.RV=rv;liveSet('RV',rv,1)}
    liveHint();
