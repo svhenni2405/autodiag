@@ -129,7 +129,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9.1</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -228,7 +228,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.9';
+const APPV='1.9.1';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -783,6 +783,7 @@ function report(){
   ...(r.ready?[`AU-Bereitschaft: ${r.ready.list.map(x=>x.n+(x.ok?' ok':' offen')).join(', ')}`]:[]),
   ...(r.ff?[`Momentaufnahme ${r.ff.dtc}: ${Object.entries(r.ff.vals).map(([p,v])=>PIDM[p][1]+' '+fmt(v,PIDM[p][5])+' '+PIDM[p][2]).join(', ')}`]:[]),
   `Drehzahl beim Scan: ${r.rpm!=null?Math.round(r.rpm)+' /min':'-'} · App v${APPV}`,
+  `Gefundene Steuergeräte (Suche): ${LS.get(foundKey(r.car),[]).map(x=>`${x.kline?'K-Line ':''}${x.tx}→${x.rx} ${x.name}`).join('; ')||'keine gespeichert'}`,
   ...r.ecus.map(e=>`\n[${e.name}] ${e.ok?e.src:'nicht erreicht: '+(e.reason||'')}${e.tx?` (Anfrage ${e.tx}, Antwort erwartet ${e.rx})`:''}\n`+e.dtcs.map(d=>{const x=describe(d.code,e);return`  ${d.code}${d.hex?' [roh '+d.hex+']':''} (${d.status.join(', ')}${d.raw?', Status '+d.raw:''}) ${SEV[x.sev][0]}: ${x.title}`}).join('\n')+(e.raw&&e.raw.length?'\n'+e.raw.map(l=>'  roh: '+l).join('\n'):''))].join('\n');
 }
 async function copy(s,msg){try{await navigator.clipboard.writeText(s);toast(msg)}catch(e){toast('Kopieren nicht erlaubt')}}
@@ -1049,7 +1050,7 @@ $('#found').onclick=e=>{const b=e.target.closest('[data-f]');if(b)return renameF
 $('#bDid').onclick=didScan;
 $('#bDidCopy').onclick=()=>copy('Auto-Diag Werte-Scan v'+APPV+' · '+CARS[st.car].name+'\n'+($('#didOut').textContent||'(noch kein Ergebnis)'),'Ergebnis kopiert');
 $('#bLive').onclick=liveStart;
-async function share(){const txt=report();const title='Auto-Diag Bericht '+CARS[st.car].name;
+async function share(){const txt=report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-30000);const title='Auto-Diag Bericht '+CARS[st.car].name;
  try{if(navigator.share){await navigator.share({title,text:txt});return}}catch(e){if(e.name==='AbortError')return}
  const a=document.createElement('a');a.href='mailto:?subject='+encodeURIComponent(title)+'&body='+encodeURIComponent(txt.slice(0,6000));a.click()}
 $('#bShare').onclick=share;
