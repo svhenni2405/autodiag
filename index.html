@@ -129,7 +129,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.8.1</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -173,7 +173,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
  <section id="t-res"></section>
  <section id="t-log" hidden>
   <div class="row"><button id="bCopyLog">Protokoll kopieren</button><button id="bShare">Bericht teilen / mailen</button><button id="bCopyRep">Bericht für Claude kopieren</button><button id="bClrLog">Leeren</button></div>
-  <div class="row"><input id="iCmd" placeholder="Eigener Befehl, z. B. ATRV oder 0101" autocomplete="off" autocapitalize="characters"><button id="bSend">Senden</button><button id="bProbe">Steuergeräte suchen</button></div>
+  <div class="row"><input id="iCmd" placeholder="Eigener Befehl, z. B. ATRV oder 0101" autocomplete="off" autocapitalize="characters"><button id="bSend">Senden</button><button id="bProbe">Steuergeräte suchen (CAN)</button><button id="bProbeK">K-Line-Suche (Pin 7)</button></div>
   <div class="card" id="found"></div>
   <div class="card" id="didBox">
    <h3>Steuergerät-Werte lesen (nur lesend)</h3>
@@ -228,7 +228,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.8.1';
+const APPV='1.9';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -249,7 +249,7 @@ const CARS={
    {name:'5F Infotainment',tx:'773',rx:'7DD'}]}
 };
 const foundKey=c=>'ad.found.'+c;
-function allEcus(c){const base=CARS[c].ecus,f=LS.get(foundKey(c),[]);return[...base,...f.filter(x=>!base.some(b=>b.tx===x.tx))]}
+function allEcus(c){const base=CARS[c].ecus,f=LS.get(foundKey(c),[]);return[...base,...f.filter(x=>x.kline||!base.some(b=>b.tx===x.tx))]}
 const CAR_SVG='<svg viewBox="0 0 64 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20v-5l7-2 8-7h20l10 7 11 2 2 5h-5"/><path d="M16 20h-6M44 20H24"/><circle cx="13" cy="21" r="4"/><circle cx="51" cy="21" r="4"/></svg>';
 const SUV_SVG='<svg viewBox="0 0 64 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21v-8l5-1 6-8h28l9 8 9 2v7h-4"/><path d="M17 21h-6M45 21H23"/><circle cx="14" cy="21" r="4"/><circle cx="49" cy="21" r="4"/></svg>';
 
@@ -470,7 +470,8 @@ async function readObd(res){
 }
 
 async function readUdsEcu(e,order){
- await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1');
+ if(e.kline){await klineSel(e.tx);order=['kwp']}
+ else{await canSel();await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1')}
  let reason='keine Antwort';const raw=[];
  for(const p of order){
   const r=await cmd(p==='uds'?'19020D':'1802FF00',6000);
@@ -488,25 +489,29 @@ async function readUdsEcu(e,order){
  }
  return{ok:false,reason,dtcs:[],raw};
 }
+async function klineSel(tt){
+ if(st.proto===5&&st.kt===tt)return;
+ await cmd('ATPC');await cmd('ATSP5');st.proto=5;await cmd('ATSH81'+tt+'F1');st.kt=tt;st.dirty=true;await sleep(300);
+}
+async function canSel(){if(!isCan(st.proto)){await cmd('ATPC');await cmd('ATSP6');st.proto=6;st.kt=null;st.dirty=true}}
 async function restoreObd(){
- const p=st.obdProto;if(!p||st.proto===p)return;
- await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
- await cmd('ATSP'+p.toString(16).toUpperCase());st.proto=p;await sleep(isCan(p)?100:2500);
+ const p=st.obdProto;if(!p||(st.proto===p&&!st.dirty))return;
+ await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATST32');await cmd('ATPC');
+ await cmd('ATSP'+p.toString(16).toUpperCase());await cmd(isCan(p)?'ATSH7DF':'ATSHC133F1');st.proto=p;st.kt=null;st.dirty=false;await sleep(isCan(p)?100:2500);
  let r=await cmd('0100',15000);if(!r.some(l=>/41 00/.test(l))){await sleep(3000);r=await cmd('0100',15000)}
 }
 async function readExt(res){
  const car=CARS[st.car];let forced=false;
- if(!isCan(st.proto)){log('# Fahrzeug antwortet nicht per CAN, versuche CAN 11 Bit 500k');await cmd('ATSP6');st.proto=6;forced=true}
+ 
  await cmd('ATST96');
  let i=0;
  const EL=allEcus(st.car);
  for(const e of EL){i++;prog(`Steuergerät ${i}/${EL.length}: ${e.name} …`);
   if(!st.busy)break;
   const r=await readUdsEcu(e,car.order);
-  res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,tx:e.tx,rx:e.rx,raw:r.raw,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
+  res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,tx:e.tx,rx:e.rx,kline:!!e.kline,raw:r.raw,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
  }
- await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
- if(forced)await restoreObd();
+ await restoreObd();
 }
 
 async function scan(){
@@ -554,17 +559,16 @@ async function clearEcu(ix){
  try{
   await restoreObd();const sp=parse(await cmd('010D'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0D);
   if(sp&&sp.data[2]>0){toast('Fahrzeug fährt. Löschen abgebrochen.');return}
-  const forced=!isCan(st.proto);if(forced){await cmd('ATSP6');st.proto=6}
-  await cmd('ATST96');await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1');
+  if(e.kline)await klineSel(e.tx);
+  else{await canSel();await cmd('ATST96');await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1')}
   const req=e.src==='KWP'?'14FF00':'14FFFFFF';
-  const send=async()=>parse(await cmd(req,8000),st.proto).filter(g=>!(g.data[0]===0x7F&&g.data[2]===0x78));
+  const send=async()=>parse(await cmd(req,8000),st.proto).filter(g=>g.hdr===e.rx&&!(g.data[0]===0x7F&&g.data[2]===0x78));
   let m=await send();
   let neg=m.find(g=>g.data[0]===0x7F);
   for(const ses of e.src==='KWP'?['1092','1081']:['1003']){if(!(neg&&[0x7F,0x80,0x22,0x33,0x11].includes(neg.data[2])&&!m.some(g=>g.data[0]===0x54)))break;await cmd(ses);m=await send();neg=m.find(g=>g.data[0]===0x7F)}
   done=m.some(g=>g.data[0]===0x54);
   if(!done)why=neg?'abgelehnt (Code '+hx(neg.data[2])+')':'keine Antwort';
-  await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
-  if(forced)await restoreObd();
+  await restoreObd();
  }catch(err){why=err.message}
  finally{st.busy=false;ui()}
  if(done){toast('Gelöscht. Lese neu …');scan()}else ask('Nicht gelöscht',`<p>${esc(e.name)}: ${esc(why)}. Details im Protokoll-Tab.</p>`);
@@ -606,6 +610,32 @@ async function probe(){
   prog(`${hits.length} Steuergeräte gefunden. Sie werden ab jetzt beim Auslesen mit abgefragt.`);
   renderFound();didEcus&&didEcus();
  }catch(e){prog('Abgebrochen: '+e.message);try{await cmd('ATAR');await cmd('ATSP0')}catch(x){}}
+ finally{st.busy=false;ui()}
+}
+async function probeK(){
+ if(!st.conn)return toast('Erst den Adapter verbinden');
+ const ok=await ask('K-Line-Suche (Pin 7)?','<p>Spricht über die K-Leitung an Pin 7 jede KWP2000-Adresse von 01 bis FE mit „Fast Init“ an und merkt sich, wer antwortet. Danach liest die App die Teilenummer. Dauert etwa 6 bis 10 Minuten, abbrechen über „Abbrechen“ oben.</p><p><b>Nur im Stand, Motor aus, Zündung an.</b></p>','Suchen');
+ if(!ok)return;
+ st.busy=true;ui();const hits=[];
+ try{
+  for(let a=1;a<=0xFE&&st.busy;a++){if(a===0xF1||a===0x33)continue;const T=hx(a);
+   prog(`K-Line: prüfe Adresse ${T} … (${hits.length} gefunden)`);
+   st.kt=null;await klineSel(T);
+   const r=await cmd('3E01',4000);
+   const g=parse(r,5).find(x=>x.hdr===T&&(x.data[0]===0x7E||x.data[0]===0x7F));
+   if(g){let name='',part='';const id=parse(await cmd('1A86',4000),5).find(x=>x.hdr===T&&x.data[0]===0x5A);
+    if(id){part=bcdPart(id.data.slice(2,7));name=part||asc(id.data.slice(2)).replace(/\.+/g,' ').trim()}
+    hits.push({name:`K-Line ${T}${name?' · '+name:''}`,tx:T,rx:T,part,kline:true,proto:'kwp',found:true,airbag:false});
+    log(`# K-Line-Steuergerät an Adresse ${T}${part?' (Teilenummer '+part+')':''}`)}
+  }
+  await restoreObd();
+  const old=LS.get(foundKey(st.car),[]);
+  const keep=old.filter(o=>!o.kline||!hits.some(h=>h.tx===o.tx));
+  const merged=[...keep,...hits.map(x=>{const o=old.find(y=>y.kline&&y.tx===x.tx);return o&&o.renamed?{...x,name:o.name,airbag:o.airbag,renamed:true}:x})];
+  LS.set(foundKey(st.car),merged);
+  log('# K-Line-Suche: '+(hits.map(h=>h.tx).join(', ')||'keine Antwort außer evtl. Motor'));
+  prog(`K-Line: ${hits.length} Steuergeräte gefunden.`);renderFound();didEcus&&didEcus();
+ }catch(e){prog('Abgebrochen: '+e.message);try{await restoreObd()}catch(x){}}
  finally{st.busy=false;ui()}
 }
 function renderFound(){
@@ -1014,7 +1044,7 @@ $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)}
 $('#bCopyLog').onclick=()=>copy(logTxt||'(leer)','Protokoll kopiert');
 $('#bCopyRep').onclick=()=>copy(report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-20000),'Bericht kopiert');
 $('#bClrLog').onclick=()=>{logTxt='';$('#log').textContent=''};
-$('#bProbe').onclick=probe;
+$('#bProbe').onclick=probe;$('#bProbeK').onclick=probeK;
 $('#found').onclick=e=>{const b=e.target.closest('[data-f]');if(b)return renameFound(+b.dataset.f);if(e.target.id==='bFndClr'){LS.set(foundKey(st.car),[]);renderFound();didEcus&&didEcus()}};
 $('#bDid').onclick=didScan;
 $('#bDidCopy').onclick=()=>copy('Auto-Diag Werte-Scan v'+APPV+' · '+CARS[st.car].name+'\n'+($('#didOut').textContent||'(noch kein Ergebnis)'),'Ergebnis kopiert');
