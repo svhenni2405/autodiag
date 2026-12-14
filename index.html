@@ -129,7 +129,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.8</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.8.1</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -228,7 +228,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.8';
+const APPV='1.8.1';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -341,7 +341,7 @@ const AREA={
  P:['Antrieb',{'0':'Kraftstoff, Luft, Abgas','1':'Kraftstoff- und Luftzumessung','2':'Kraftstoff- und Luftzumessung, Einspritzung','3':'Zündung, Zündaussetzer','4':'Abgasreinigung','5':'Geschwindigkeit, Leerlauf, Eingänge','6':'Steuergerät, Ausgänge','7':'Getriebe','8':'Getriebe','9':'Getriebe','A':'Hybridantrieb','B':'Hybridantrieb','C':'Hybridantrieb'}],
  C:['Fahrwerk (ABS, ESP, Lenkung)'],B:['Karosserie (Airbag, Komfort, Licht)'],U:['Datenbus und Kommunikation']
 };
-const isSae=e=>!e||e.src==='OBD2'||e.tx==='7E0'||e.tx==='7E1'||/^(Motor|Getriebe|0[12] )/.test(e.name);
+const isSae=e=>!e||e.src==='OBD2'||(e.src==='KWP'?e.tx==='7E0':false)||e.src!=='KWP'&&(e.tx==='7E0'||e.tx==='7E1'||/^(Motor|Getriebe|0[12] )/.test(e.name));
 function describe(code,ecu){
  if(!isSae(ecu))return{sev:ecu.airbag?3:0,oem:true,title:'Herstellercode, Bedeutung nicht hinterlegt',tip:`Dieser Code folgt dem eigenen Schema des Herstellers. Die Buchstaben-Lesart sieht aus wie ein OBD2-Code, bedeutet hier aber etwas anderes. Zum Nachschlagen „${CARS[st.car].name} ${code.replace('-','')}“ suchen oder den Bericht an Claude schicken.`};
  const base=code.slice(0,5),d=DB[base];
@@ -389,8 +389,11 @@ const BLE={dev:null,tx:null,buf:'',waiter:null,q:Promise.resolve(),dec:new TextD
  onData(v){this.buf+=this.dec.decode(v);const i=this.buf.indexOf('>');if(i>=0&&this.waiter){const r=this.buf.slice(0,i);this.buf=this.buf.slice(i+1);const w=this.waiter;this.waiter=null;w(r)}},
  async write(s){const b=this.enc.encode(s);for(let i=0;i<b.length;i+=20){const p=b.slice(i,i+20);if(this.tx.properties.write)await this.tx.writeValueWithResponse(p);else await this.tx.writeValueWithoutResponse(p)}},
  cmd(c,ms=4000){const p=this.q.then(()=>this.run(c,ms));this.q=p.catch(()=>{});return p},
- run(c,ms){return new Promise((res,rej)=>{this.buf='';const t=setTimeout(()=>{this.waiter=null;res('TIMEOUT')},ms);
-  this.waiter=r=>{clearTimeout(t);res(r)};this.write(c+'\r').catch(e=>{clearTimeout(t);this.waiter=null;rej(e)})})}
+ run(c,ms){return new Promise((res,rej)=>{this.buf='';let wrote=false,ans=null;const t=setTimeout(()=>{this.waiter=null;done('TIMEOUT')},ms);
+  const done=r=>{ans=r;if(wrote){clearTimeout(t);res(ans)}};
+  this.waiter=r=>done(r);
+  const w=async()=>{try{await this.write(c+'\r')}catch(e){if(/in progress/i.test(e.message)){await sleep(120);await this.write(c+'\r')}else throw e}};
+  w().then(()=>{wrote=true;if(ans!==null){clearTimeout(t);res(ans)}}).catch(e=>{clearTimeout(t);this.waiter=null;rej(e)})})}
 };
 async function cmd(c,ms){const r=await BLE.cmd(c,ms);const clean=r.replace(/\r/g,'\n').split('\n').map(x=>x.trim()).filter(Boolean);log(`> ${c}\n${clean.map(x=>'  '+x).join('\n')||'  (leer)'}`);return clean}
 
@@ -432,7 +435,7 @@ async function init(){
  prog('Verbinde mit dem Fahrzeug, das kann 10 Sekunden dauern …');
  const r=await cmd('0100',15000);
  const dp=(await cmd('ATDPN')).join('').replace(/[^0-9A-F]/gi,'');
- st.proto=parseInt(dp.slice(-1),16)||0;
+ st.proto=parseInt(dp.slice(-1),16)||0;st.obdProto=st.proto;
  const ok=r.some(l=>/41 00|4100/.test(l));
  return{ok,adapter:info,volt:parseFloat(v)||null,proto:st.proto,raw:r};
 }
@@ -479,11 +482,17 @@ async function readUdsEcu(e,order){
   if(pos){const d=pos.data,dtcs=[];
    if(p==='uds'){for(let i=3;i+3<d.length;i+=4){const code=dtc2(d[i],d[i+1])+'-'+hx(d[i+2]),s=d[i+3],stt=[];
      if(s&1)stt.push('aktiv');if(s&8)stt.push('gespeichert');if(s&4)stt.push('ausstehend');if(!stt.length)stt.push('Status '+hx(s));dtcs.push({code,status:stt,raw:hx(s),hex:[d[i],d[i+1],d[i+2]].map(hx).join(' ')})}}
-   else{for(let i=2;i+2<d.length;i+=3){const code=dtc2(d[i],d[i+1]);dtcs.push({code,status:['gespeichert'],raw:hx(d[i+2]),hex:[d[i],d[i+1]].map(hx).join(' ')})}}
+   else{for(let i=2;i+2<d.length;i+=3){const code=dtc2(d[i],d[i+1]),ss=(d[i+2]>>5)&3;dtcs.push({code,status:[ss===3?'aktiv':ss===2?'sporadisch':'gespeichert, aktuell nicht vorhanden'],raw:hx(d[i+2]),hex:[d[i],d[i+1]].map(hx).join(' ')})}}
    return{ok:true,proto:p.toUpperCase(),dtcs,raw}}
   const neg=msgs.find(g=>g.data[0]===0x7F);if(neg)reason='lehnt Anfrage ab (Code '+hx(neg.data[2])+')';
  }
  return{ok:false,reason,dtcs:[],raw};
+}
+async function restoreObd(){
+ const p=st.obdProto;if(!p||st.proto===p)return;
+ await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
+ await cmd('ATSP'+p.toString(16).toUpperCase());st.proto=p;await sleep(isCan(p)?100:2500);
+ let r=await cmd('0100',15000);if(!r.some(l=>/41 00/.test(l))){await sleep(3000);r=await cmd('0100',15000)}
 }
 async function readExt(res){
  const car=CARS[st.car];let forced=false;
@@ -497,7 +506,7 @@ async function readExt(res){
   res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,tx:e.tx,rx:e.rx,raw:r.raw,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
  }
  await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
- if(forced){await cmd('ATSP0');await cmd('0100',15000)}
+ if(forced)await restoreObd();
 }
 
 async function scan(){
@@ -524,8 +533,9 @@ async function clearDtc(){
  if(!ok)return;
  st.busy=true;ui();
  try{
-  const sp=parse(await cmd('010D'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0D);
+  await restoreObd();const sp=parse(await cmd('010D'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0D);
   if(sp&&sp.data[2]>0){toast('Fahrzeug fährt. Löschen abgebrochen.');return}
+  await restoreObd();
   const r=await cmd('04',8000);
   if(r.some(l=>/(^|\s)44(\s|$)/.test(l)))toast('Fehlerspeicher gelöscht');else toast('Löschen nicht bestätigt, siehe Protokoll');
  }catch(e){toast('Fehler: '+e.message)}
@@ -542,7 +552,7 @@ async function clearEcu(ix){
  if(!e.tx)return toast('Adresse unbekannt, bitte neu scannen');
  st.busy=true;ui();let done=false,why='';
  try{
-  const sp=parse(await cmd('010D'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0D);
+  await restoreObd();const sp=parse(await cmd('010D'),st.proto).find(g=>g.data[0]===0x41&&g.data[1]===0x0D);
   if(sp&&sp.data[2]>0){toast('Fahrzeug fährt. Löschen abgebrochen.');return}
   const forced=!isCan(st.proto);if(forced){await cmd('ATSP6');st.proto=6}
   await cmd('ATST96');await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1');
@@ -554,7 +564,7 @@ async function clearEcu(ix){
   done=m.some(g=>g.data[0]===0x54);
   if(!done)why=neg?'abgelehnt (Code '+hx(neg.data[2])+')':'keine Antwort';
   await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
-  if(forced){await cmd('ATSP0');await cmd('0100',15000)}
+  if(forced)await restoreObd();
  }catch(err){why=err.message}
  finally{st.busy=false;ui()}
  if(done){toast('Gelöscht. Lese neu …');scan()}else ask('Nicht gelöscht',`<p>${esc(e.name)}: ${esc(why)}. Details im Protokoll-Tab.</p>`);
