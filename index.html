@@ -117,6 +117,7 @@ dialog .row{justify-content:flex-end;margin:16px 0 0}
 .fine{font-size:13px;color:var(--mute);margin:6px 0 0}
 button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decoration:underline}
 .lg{font-size:18px;margin:18px 0 8px}
+.fnd{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%;text-align:left;margin-bottom:6px;padding:8px 14px}.fnd small{color:var(--mute)}#found:empty{display:none}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:10px}
 .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;box-shadow:inset 0 -4px 0 var(--w,transparent)}
 .tile span{display:block;font-size:13px;color:var(--mute)}.tile b{font:700 28px/1.15 "Red Hat Display"}.tile small{margin-left:4px;color:var(--mute)}
@@ -128,7 +129,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.6</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.8</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -172,7 +173,8 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
  <section id="t-res"></section>
  <section id="t-log" hidden>
   <div class="row"><button id="bCopyLog">Protokoll kopieren</button><button id="bShare">Bericht teilen / mailen</button><button id="bCopyRep">Bericht für Claude kopieren</button><button id="bClrLog">Leeren</button></div>
-  <div class="row"><input id="iCmd" placeholder="Eigener Befehl, z. B. ATRV oder 0101" autocomplete="off" autocapitalize="characters"><button id="bSend">Senden</button><button id="bProbe">CAN-Adressen suchen</button></div>
+  <div class="row"><input id="iCmd" placeholder="Eigener Befehl, z. B. ATRV oder 0101" autocomplete="off" autocapitalize="characters"><button id="bSend">Senden</button><button id="bProbe">Steuergeräte suchen</button></div>
+  <div class="card" id="found"></div>
   <div class="card" id="didBox">
    <h3>Steuergerät-Werte lesen (nur lesend)</h3>
    <p>Fragt bei einem Steuergerät alle Datenkennungen eines Bereichs ab (Dienst 22) und liest alle Speichereinträge (19 02 FF). Es wird nichts geschrieben. So finden wir heraus, wo z. B. Bremsbelag- oder Servicemeldungen stehen. Ablauf: einmal lesen, solange die Meldung aktiv ist, und später nach der Reparatur noch einmal. Die App zeigt dann, welche Werte sich geändert haben.</p>
@@ -207,6 +209,9 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
   <p>Nach jedem Scan fasst die App zusammengehörige Fehler zu einer wahrscheinlichen Ursache zusammen. Dazu zeigt sie, wie dringend es ist und was die Reparatur grob kostet, getrennt nach freier Werkstatt und Vertragswerkstatt. Das ist eine Schätzung aus einer eingebauten Wissensbasis und ersetzt keine Prüfung am Auto. Für eine genauere Einschätzung den Bericht teilen oder kopieren und an Claude schicken.</p>
   <h3>Live-Daten</h3>
   <p>Der Live-Tab fragt alle Messwerte ab, die das Motorsteuergerät anbietet: Drehzahl, Temperaturen, Gemischkorrekturen, Lambdasonden, Luftmasse und mehr. Außerdem zeigt er die AU-Bereitschaft. Auffällige Werte sind farbig markiert, Hinweise darunter erklären sie.</p>
+  <h3>CLK: Airbag und weitere Steuergeräte</h3>
+  <p>Beim CLK hängt es am Baujahr, wie die Steuergeräte erreichbar sind. Ab etwa Modellpflege 2004/2005 liegen Airbag, ESP, SAM und Co. am CAN-Bus der OBD-Buchse. Dann findet „Steuergeräte suchen“ im Protokoll-Tab sie, und sie lassen sich danach auslesen und löschen. Beim älteren CLK hängen sie an eigenen Mercedes-K-Leitungen (Airbag an Pin 1 bzw. 13). Der OBDLink CX kann nur Pin 7 nutzen und kommt dort nicht ran. Dafür bräuchte es ein Umsteck-Kabel oder einen anderen Adapter.</p>
+  <p>Ein Airbag-Fehler wegen eines defekten Kabels am Sitz kommt nach dem Löschen sofort wieder, solange der Defekt besteht. Erst reparieren, dann löschen.</p>
   <h3>Was die App nicht tut</h3>
   <p>Kein Codieren, kein Anlernen, keine Stellgliedtests. Einzige schreibende Funktion ist das Löschen des Fehlerspeichers: „Motor-Fehler löschen“ (OBD2 Mode 04) und „Fehler löschen“ an jedem erreichten Steuergerät (Dienst 14), jeweils nur nach Bestätigung und bei stehendem Auto. Gelöschte Fehler kommen wieder, wenn die Ursache bleibt. Wartungsintervalle setzt die App nicht zurück. Löschen setzt auch die Abgas-Bereitschaftstests zurück; kurz vor dem TÜV also nicht löschen.</p>
   <h3>Wenn etwas nicht klappt</h3>
@@ -223,7 +228,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.7.1';
+const APPV='1.8';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -243,6 +248,8 @@ const CARS={
    {name:'44 Lenkhilfe',tx:'712',rx:'77C'},
    {name:'5F Infotainment',tx:'773',rx:'7DD'}]}
 };
+const foundKey=c=>'ad.found.'+c;
+function allEcus(c){const base=CARS[c].ecus,f=LS.get(foundKey(c),[]);return[...base,...f.filter(x=>!base.some(b=>b.tx===x.tx))]}
 const CAR_SVG='<svg viewBox="0 0 64 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20v-5l7-2 8-7h20l10 7 11 2 2 5h-5"/><path d="M16 20h-6M44 20H24"/><circle cx="13" cy="21" r="4"/><circle cx="51" cy="21" r="4"/></svg>';
 const SUV_SVG='<svg viewBox="0 0 64 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21v-8l5-1 6-8h28l9 8 9 2v7h-4"/><path d="M17 21h-6M45 21H23"/><circle cx="14" cy="21" r="4"/><circle cx="49" cy="21" r="4"/></svg>';
 
@@ -483,7 +490,8 @@ async function readExt(res){
  if(!isCan(st.proto)){log('# Fahrzeug antwortet nicht per CAN, versuche CAN 11 Bit 500k');await cmd('ATSP6');st.proto=6;forced=true}
  await cmd('ATST96');
  let i=0;
- for(const e of car.ecus){i++;prog(`Steuergerät ${i}/${car.ecus.length}: ${e.name} …`);
+ const EL=allEcus(st.car);
+ for(const e of EL){i++;prog(`Steuergerät ${i}/${EL.length}: ${e.name} …`);
   if(!st.busy)break;
   const r=await readUdsEcu(e,car.order);
   res.ecus.push({name:e.name,src:r.ok?r.proto:'',exp:true,ok:r.ok,reason:r.reason,tx:e.tx,rx:e.rx,raw:r.raw,airbag:!!e.airbag,dtcs:r.dtcs.map(x=>({...x}))});
@@ -527,7 +535,7 @@ async function clearDtc(){
 
 async function clearEcu(ix){
  const r=st.res[st.car],e=r&&r.ecus[ix];if(!e)return;
- const ok=await ask(`Fehler in „${e.name}“ löschen?`,`<p>Löscht den Fehlerspeicher dieses Steuergeräts (${e.src==='KWP'?'KWP2000':'UDS'} Dienst 14).</p><ul><li>Auto steht, Motor aus, Zündung an.</li><li><b>Gelöschte Fehler kommen zurück, wenn die Ursache bleibt.</b> Löschen repariert nichts.</li>${e.airbag?'<li><b>Airbag:</b> Leuchtet die Airbag-Lampe danach weiter oder wieder, ist das System nicht sicher. Sofort in die Werkstatt.</li>':''}<li>Diese Funktion ist experimentell.</li></ul>`,'Jetzt löschen');
+ const ok=await ask(`Fehler in „${e.name}“ löschen?`,`<p>Löscht den Fehlerspeicher dieses Steuergeräts (${e.src==='KWP'?'KWP2000':'UDS'} Dienst 14).</p><ul><li>Auto steht, Motor aus, Zündung an.</li><li><b>Gelöschte Fehler kommen zurück, wenn die Ursache bleibt.</b> Löschen repariert nichts.</li>${e.airbag?'<li><b>Airbag:</b> Solange der Defekt besteht (zum Beispiel das Kabel am Sitz), erkennt das Steuergerät ihn beim nächsten Selbsttest sofort wieder und die Lampe geht wieder an. Löschen lohnt sich erst nach der Reparatur. Unfalldaten (Crash-Speicher) lassen sich so nicht löschen.</li>':''}<li>Diese Funktion ist experimentell.</li></ul>`,'Jetzt löschen');
  if(!ok)return;
  if(r.demo){e.dtcs=[];render();toast('Demo: Anzeige geleert');return}
  if(!st.conn)return toast('Erst den Adapter verbinden');
@@ -542,7 +550,7 @@ async function clearEcu(ix){
   const send=async()=>parse(await cmd(req,8000),st.proto).filter(g=>!(g.data[0]===0x7F&&g.data[2]===0x78));
   let m=await send();
   let neg=m.find(g=>g.data[0]===0x7F);
-  if(neg&&[0x7F,0x22,0x33].includes(neg.data[2])){await cmd(e.src==='KWP'?'1081':'1003');m=await send();neg=m.find(g=>g.data[0]===0x7F)}
+  for(const ses of e.src==='KWP'?['1092','1081']:['1003']){if(!(neg&&[0x7F,0x80,0x22,0x33,0x11].includes(neg.data[2])&&!m.some(g=>g.data[0]===0x54)))break;await cmd(ses);m=await send();neg=m.find(g=>g.data[0]===0x7F)}
   done=m.some(g=>g.data[0]===0x54);
   if(!done)why=neg?'abgelehnt (Code '+hx(neg.data[2])+')':'keine Antwort';
   await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');
@@ -552,24 +560,53 @@ async function clearEcu(ix){
  if(done){toast('Gelöscht. Lese neu …');scan()}else ask('Nicht gelöscht',`<p>${esc(e.name)}: ${esc(why)}. Details im Protokoll-Tab.</p>`);
 }
 
+const bcdPart=b=>{const h=b.map(hx).join('');return /^\d{10}$/.test(h)?`A ${h.slice(0,3)} ${h.slice(3,6)} ${h.slice(6,8)} ${h.slice(8,10)}`:''};
 async function probe(){
  if(!st.conn)return toast('Erst den Adapter verbinden');
- const ok=await ask('CAN-Adressen suchen?','<p>Sendet an jede Diagnose-Adresse 700 bis 7F7 eine harmlose „Tester anwesend“-Anfrage und notiert, wer antwortet. Dauert etwa 2 Minuten.</p><p><b>Nur im Stand, Motor aus, Zündung an.</b></p>','Suchen');
+ const clk=st.car==='clk',lo=clk?0x400:0x700;
+ const ok=await ask('Steuergeräte suchen?',`<p>Fragt jede CAN-Adresse von ${hx(lo>>8)}00 bis 7F7 mit einer harmlosen Lese-Anfrage an und merkt sich, welche Steuergeräte antworten. Danach liest die App deren Teilenummer bzw. Namen. Dauert ${clk?'etwa 4':'etwa 2'} Minuten.</p><p><b>Nur im Stand, Motor aus, Zündung an.</b></p>${clk?'<p>Beim CLK sind nur Steuergeräte am CAN-Bus der OBD-Buchse (Pin 6/14) erreichbar. Steuergeräte an den Mercedes-K-Leitungen (Pin 1, 9, 11, 13, 15) kann der OBDLink CX nicht ansprechen.</p>':''}`,'Suchen');
  if(!ok)return;
- st.busy=true;ui();const found=[];
+ st.busy=true;ui();const hits=[];
+ const req=clk?'1081':'3E00',sid=parseInt(req.slice(0,2),16);
  try{
-  await cmd('ATSP6');st.proto=6;await cmd('ATCRA');await cmd('ATST10');
-  for(let id=0x700;id<=0x7F7&&st.busy;id++){if(id===0x7DF)continue;
-   prog(`Prüfe ${id.toString(16).toUpperCase()} …`);
-   await cmd('ATSH'+id.toString(16).toUpperCase());
-   const m=parse(await cmd('3E00',1500),6);
-   for(const g of m)found.push(`${id.toString(16).toUpperCase()} → ${g.hdr}: ${g.data.map(hx).join(' ')}`);
+  await cmd('ATSP6');st.proto=6;await cmd('ATCF400');await cmd('ATCM400');await cmd('ATST10');
+  for(let id=lo;id<=0x7F7&&st.busy;id++){if(id===0x7DF)continue;const H=id.toString(16).toUpperCase();
+   prog(`Prüfe ${H} … (${hits.length} gefunden)`);
+   await cmd('ATSH'+H);
+   const m=parse(await cmd(req,1200),6).filter(g=>g.data[0]===sid+0x40||(g.data[0]===0x7F&&g.data[1]===sid));
+   for(const g of m)if(!hits.some(h=>h.tx===H&&h.rx===g.hdr))hits.push({tx:H,rx:g.hdr,ans:g.data.map(hx).join(' ')});
   }
-  await cmd('ATST32');await cmd('ATSH7DF');await cmd('ATSP0');
-  log('# Gefundene Steuergeräte (Anfrage → Antwort):\n'+(found.join('\n')||'  keine'));
-  prog(`${found.length} Antworten gefunden, siehe Protokoll.`);
- }catch(e){prog('Abgebrochen: '+e.message)}
+  await cmd('ATAR');await cmd('ATST96');await cmd('ATFCSD300000');await cmd('ATFCSM1');
+  const out=[];
+  for(const h of hits){prog(`Lese Kennung von ${h.tx} …`);
+   await cmd('ATSH'+h.tx);await cmd('ATCRA'+h.rx);await cmd('ATFCSH'+h.tx);
+   let name='',part='',air=false,proto=clk?'kwp':'uds';
+   if(clk){const g=parse(await cmd('1A86',3000),6).find(x=>x.hdr===h.rx&&x.data[0]===0x5A);
+    if(g){part=bcdPart(g.data.slice(2,7));const a=asc(g.data.slice(2)).replace(/\.+/g,' ').trim();name=part||a}}
+   else{const g=parse(await cmd('22F19E',3000),6).find(x=>x.hdr===h.rx&&x.data[0]===0x62);
+    const g2=parse(await cmd('22F187',3000),6).find(x=>x.hdr===h.rx&&x.data[0]===0x62);
+    if(g)name=asc(g.data.slice(3)).replace(/\./g,'').trim();if(g2)part=asc(g2.data.slice(3)).replace(/\./g,'').trim();air=/airb/i.test(name)}
+   out.push({name:`Steuergerät ${h.tx}${name?' · '+name:part?' · '+part:''}`,tx:h.tx,rx:h.rx,part,found:true,airbag:air,proto});
+  }
+  await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');await cmd('ATSP0');
+  const base=CARS[st.car].ecus,old=LS.get(foundKey(st.car),[]);
+  const merged=out.filter(x=>!base.some(b=>b.tx===x.tx)).map(x=>{const o=old.find(y=>y.tx===x.tx);return o&&o.renamed?{...x,name:o.name,airbag:o.airbag,renamed:true}:x});
+  LS.set(foundKey(st.car),merged);
+  log('# Gefundene Steuergeräte (Anfrage → Antwort):\n'+(hits.map(h=>`  ${h.tx} → ${h.rx}: ${h.ans}`).join('\n')||'  keine'));
+  prog(`${hits.length} Steuergeräte gefunden. Sie werden ab jetzt beim Auslesen mit abgefragt.`);
+  renderFound();didEcus&&didEcus();
+ }catch(e){prog('Abgebrochen: '+e.message);try{await cmd('ATAR');await cmd('ATSP0')}catch(x){}}
  finally{st.busy=false;ui()}
+}
+function renderFound(){
+ const f=LS.get(foundKey(st.car),[]),el=$('#found');if(!el)return;
+ el.innerHTML=f.length?`<h3>Gefundene Steuergeräte</h3><p>Werden beim Auslesen mit abgefragt. Antippen zum Benennen, zum Beispiel „Airbag“.</p>${f.map((x,i)=>`<button class="fnd" data-f="${i}"><span>${esc(x.name)}</span><small>${esc(x.tx)} → ${esc(x.rx)}${x.airbag?' · Airbag':''}</small></button>`).join('')}<div class="row"><button id="bFndClr">Liste leeren</button></div>`:'';
+}
+async function renameFound(i){
+ const f=LS.get(foundKey(st.car),[]),x=f[i];if(!x)return;
+ const ok=await ask('Steuergerät benennen',`<p>Adresse ${esc(x.tx)} → ${esc(x.rx)}${x.part?', Teilenummer '+esc(x.part):''}</p><div class="row"><input id="fnName" value="${esc(x.name)}" style="flex:1 1 100%;min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);padding:0 12px;background:var(--panel);color:var(--ink)"></div><label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="fnAir"${x.airbag?' checked':''}> Das ist das Airbag-Steuergerät</label>`,'Speichern');
+ if(!ok)return;
+ x.name=($('#fnName')?.value||x.name).trim();x.airbag=$('#fnAir')?.checked||/airbag|srs/i.test(x.name);x.renamed=true;LS.set(foundKey(st.car),f);renderFound();didEcus&&didEcus();
 }
 
 /* ---------- Werte-Scan (nur lesend, Dienst 22 / 19 02 FF) ---------- */
@@ -579,7 +616,7 @@ const asc=v=>v.map(c=>c>=32&&c<127?String.fromCharCode(c):'.').join('');
 async function didRaw(c,ms){const r=await BLE.cmd(c,ms);return r.replace(/\r/g,'\n').split('\n').map(x=>x.trim()).filter(Boolean)}
 async function didScan(){
  if(!st.conn)return toast('Erst den Adapter verbinden');
- const e=CARS[st.car].ecus[+$('#didEcu').value];if(!e)return;
+ const e=allEcus(st.car)[+$('#didEcu').value];if(!e)return;
  let rng;try{rng=didRanges($('#didRng').value)}catch(x){return toast(x.message)}
  const n=rng.reduce((s,[a,b])=>s+b-a+1,0),ext=$('#didExt').checked;
  const ok=await ask('Werte lesen?',`<p>${esc(e.name)}: ${n} Datenkennungen, Dauer etwa ${Math.max(1,Math.round(n*0.06/60))} bis ${Math.max(2,Math.round(n*0.15/60))} Minuten. Nur lesende Anfragen, es wird nichts verändert.</p><p><b>Nur im Stand, Zündung an.</b> Abbrechen geht jederzeit mit „Abbrechen“ oben.</p>`,'Lesen');
@@ -624,7 +661,7 @@ async function didScan(){
  finally{show();try{await cmd('ATCRA');await cmd('ATFCSM0');await cmd('ATSH7DF');await cmd('ATST32');await cmd('ATSP0')}catch(x){}st.busy=false;ui()}
 }
 function rangeHas(rng,k){const d=parseInt(k,16);return rng.some(([a,b])=>d>=a&&d<=b)}
-function didEcus(){const c=CARS[st.car];$('#didEcu').innerHTML=c.ecus.map((e,i)=>`<option value="${i}"${/Kombi/.test(e.name)?' selected':''}>${esc(e.name)}</option>`).join('')}
+function didEcus(){$('#didEcu').innerHTML=allEcus(st.car).map((e,i)=>`<option value="${i}"${/Kombi/.test(e.name)?' selected':''}>${esc(e.name)}</option>`).join('')}
 
 /* ---------- Demo ---------- */
 function demo(){
@@ -951,7 +988,7 @@ function liveUi(){$('#bLive').textContent=live.on?'Stopp':'Live-Daten starten';$
 
 
 /* ---------- Ereignisse ---------- */
-$('#cars').onclick=e=>{const b=e.target.closest('.car');if(!b||st.busy)return;st.car=b.dataset.k;LS.set('ad.car',st.car);ui();render();renderHist()};
+$('#cars').onclick=e=>{const b=e.target.closest('.car');if(!b||st.busy)return;st.car=b.dataset.k;LS.set('ad.car',st.car);renderFound();ui();render();renderHist()};
 $('#bConn').onclick=async()=>{
  if(st.conn){BLE.disconnect();st.conn=false;ui();return}
  if(!navigator.bluetooth)return ask('Bluetooth hier nicht verfügbar','<p>Web Bluetooth läuft nur in Chrome auf Android (oder Chrome/Edge am Computer). Auf dem iPhone geht es nicht. Bis dahin: „Demo“ antippen.</p>');
@@ -968,6 +1005,7 @@ $('#bCopyLog').onclick=()=>copy(logTxt||'(leer)','Protokoll kopiert');
 $('#bCopyRep').onclick=()=>copy(report()+'\n\n--- Protokoll ---\n'+logTxt.slice(-20000),'Bericht kopiert');
 $('#bClrLog').onclick=()=>{logTxt='';$('#log').textContent=''};
 $('#bProbe').onclick=probe;
+$('#found').onclick=e=>{const b=e.target.closest('[data-f]');if(b)return renameFound(+b.dataset.f);if(e.target.id==='bFndClr'){LS.set(foundKey(st.car),[]);renderFound();didEcus&&didEcus()}};
 $('#bDid').onclick=didScan;
 $('#bDidCopy').onclick=()=>copy('Auto-Diag Werte-Scan v'+APPV+' · '+CARS[st.car].name+'\n'+($('#didOut').textContent||'(noch kein Ergebnis)'),'Ergebnis kopiert');
 $('#bLive').onclick=liveStart;
@@ -985,7 +1023,7 @@ const w=[];
 if(!navigator.bluetooth)w.push('Dieser Browser kann kein Web Bluetooth. Die Verbindung zum Adapter klappt nur mit Chrome auf Android. Der Demo-Modus geht überall.');
 else{try{if(document.featurePolicy&&!document.featurePolicy.allowsFeature('bluetooth'))w.push('Diese Ansicht blockiert Bluetooth. Öffne die App direkt in Chrome, um den Adapter zu verbinden. Der Demo-Modus geht auch hier.')}catch(e){}}
 if(w.length){$('#warn').hidden=false;$('#warn').textContent=w.join(' ')}
-ui();render();renderHist();
+ui();render();renderHist();renderFound();
 
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&window.top===window&&/github\.io$/.test(location.hostname)){
  const had=!!navigator.serviceWorker.controller;let reloaded=false;
