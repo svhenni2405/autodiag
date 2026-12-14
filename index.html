@@ -129,7 +129,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9.3</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9.4</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -228,7 +228,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.9.3';
+const APPV='1.9.4';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -429,14 +429,16 @@ const OBD_ECU={'7E8':'Motor','7E9':'Getriebe','7EA':'Steuergerät 7EA','7EB':'St
 async function init(){
  prog('Adapter wird vorbereitet …');
  await cmd('ATZ',3000);await sleep(300);
- for(const c of['ATE0','ATL0','ATS1','ATH1','ATAT1','ATSP0'])await cmd(c);
+ const known=LS.get('ad.proto.'+st.car,0);
+ for(const c of['ATE0','ATL0','ATS1','ATH1','ATAT1','ATSP'+(known?'A'+known.toString(16).toUpperCase():'0')])await cmd(c);
  const info=(await cmd('STI')).join(' ');
  const v=(await cmd('ATRV')).join(' ');
  prog('Verbinde mit dem Fahrzeug, das kann 10 Sekunden dauern …');
- const r=await cmd('0100',15000);
+ let r=await cmd('0100',15000);
+ for(let k=0;k<2&&!r.some(l=>/41 00|4100/.test(l));k++){prog('Steuergerät noch beschäftigt, neuer Versuch in 5 Sekunden …');await cmd('ATPC');await sleep(5000);r=await cmd('0100',15000)}
  const dp=(await cmd('ATDPN')).join('').replace(/[^0-9A-F]/gi,'');
  st.proto=parseInt(dp.slice(-1),16)||0;st.obdProto=st.proto;
- const ok=r.some(l=>/41 00|4100/.test(l));
+ const ok=r.some(l=>/41 00|4100/.test(l));if(ok&&st.proto)LS.set('ad.proto.'+st.car,st.proto);
  return{ok,adapter:info,volt:parseFloat(v)||null,proto:st.proto,raw:r};
 }
 const PROTO={1:'J1850 PWM',2:'J1850 VPW',3:'K-Line ISO 9141',4:'K-Line KWP2000',5:'K-Line KWP2000',6:'CAN 500k',7:'CAN 29 Bit',8:'CAN 250k',9:'CAN 29 Bit 250k'};
@@ -522,7 +524,8 @@ async function scan(){
  const res={car:st.car,time:Date.now(),ecus:[]};
  try{
   const i=await init();Object.assign(res,{volt:i.volt,proto:PROTO[i.proto]||'unbekannt',adapter:i.adapter});
-  if(!i.ok){prog('');await ask('Keine Antwort vom Auto',`<p>Der Adapter erreicht kein Steuergerät. Zündung an? Stecker fest? Antwort: <code>${esc(i.raw.join(' '))}</code></p>`);return}
+  if(!i.ok){if(!$('#oExt').checked||!LS.get(foundKey(st.car),[]).length){prog('');await ask('Keine Antwort vom Auto',`<p>Der Adapter erreicht kein Steuergerät. Zündung an? Stecker fest? Antwort: <code>${esc(i.raw.join(' '))}</code></p>`);return}
+   log('# Motor (OBD2) antwortet gerade nicht, lese trotzdem die übrigen Steuergeräte');st.obdProto=LS.get('ad.proto.'+st.car,0)||st.obdProto;res.ecus.push({name:'Motor (OBD2)',src:'',ok:false,reason:'antwortet gerade nicht, später erneut auslesen',dtcs:[]});await readExt(res);st.res[st.car]=res;LS.set('ad.last',st.res);prog('Fertig (ohne OBD2-Motor).');render();return}
   await readObd(res);
   if($('#oExt').checked)await readExt(res);
   st.res[st.car]=res;LS.set('ad.last',st.res);
@@ -581,7 +584,7 @@ async function clearEcu(ix){
   await restoreObd();
  }catch(err){why=err.message}
  finally{st.busy=false;ui()}
- if(done){toast('Gelöscht. Lese neu …');scan()}else ask('Nicht gelöscht',`<p>${esc(e.name)}: ${esc(why)}. Details im Protokoll-Tab.</p>`);
+ if(done){toast('Gelöscht. Lese in 5 Sekunden neu …');await sleep(5000);scan()}else ask('Nicht gelöscht',`<p>${esc(e.name)}: ${esc(why)}. Details im Protokoll-Tab.</p>`);
 }
 
 const bcdPart=b=>{const h=b.map(hx).join('');return /^\d{10}$/.test(h)?`A ${h.slice(0,3)} ${h.slice(3,6)} ${h.slice(6,8)} ${h.slice(8,10)}`:''};
