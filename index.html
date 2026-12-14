@@ -129,7 +129,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9.2</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9.3</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -228,7 +228,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.9.2';
+const APPV='1.9.3';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -562,13 +562,22 @@ async function clearEcu(ix){
   if(sp&&sp.data[2]>0){toast('Fahrzeug fährt. Löschen abgebrochen.');return}
   if(e.kline)await klineSel(e.tx);
   else{await canSel();await cmd('ATST96');await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1')}
-  const req=e.src==='KWP'?'14FF00':'14FFFFFF';
-  const send=async()=>parse(await cmd(req,8000),st.proto).filter(g=>g.hdr===e.rx&&!(g.data[0]===0x7F&&g.data[2]===0x78));
-  let m=await send();
-  let neg=m.find(g=>g.data[0]===0x7F);
-  for(const ses of e.src==='KWP'?['1092','1081']:['1003']){if(!(neg&&[0x7F,0x80,0x22,0x33,0x11].includes(neg.data[2])&&!m.some(g=>g.data[0]===0x54)))break;await cmd(ses);m=await send();neg=m.find(g=>g.data[0]===0x7F)}
-  done=m.some(g=>g.data[0]===0x54);
-  if(!done)why=neg?'abgelehnt (Code '+hx(neg.data[2])+')':'keine Antwort';
+  const kwp=e.src!=='UDS';
+  const SES=kwp?['','1092','1086','1089','1090','1081']:['','1003'];
+  const REQ=kwp?['14FF00','140000','14FFFF']:['14FFFFFF'];
+  const tried=[];let neg=null;
+  const rx=async c=>parse(await cmd(c,8000),st.proto).filter(g=>g.hdr===e.rx&&!(g.data[0]===0x7F&&g.data[2]===0x78));
+  outer:for(const ses of SES){
+   if(!st.busy)break;
+   if(ses){const sm=await rx(ses);const ok=sm.some(g=>g.data[0]===0x50);tried.push(`Sitzung ${ses.slice(2)}: ${ok?'OK':sm.length?'abgelehnt '+hx(sm[0].data[2]||0):'keine Antwort'}`);if(!ok)continue;await rx('3E01')}
+   for(const q of REQ){const m=await rx(q);
+    if(m.some(g=>g.data[0]===0x54)){done=true;tried.push(`${ses?'Sitzung '+ses.slice(2)+' + ':''}${q}: gelöscht`);break outer}
+    neg=m.find(g=>g.data[0]===0x7F);tried.push(`${ses?'Sitzung '+ses.slice(2)+' + ':''}${q}: ${neg?'Code '+hx(neg.data[2]):'keine Antwort'}`);
+    if(neg&&neg.data[2]===0x33)break}
+  }
+  log('# Löschversuche '+e.name+':\n'+tried.map(t=>'  '+t).join('\n'));
+  if(!done)why=(neg?'abgelehnt (Code '+hx(neg.data[2])+')':'keine Antwort')+'. Versuche: '+tried.join('; ');
+  if(!done&&tried.some(t=>/Code 33/.test(t)))why+='. Code 33 heißt: Das Steuergerät verlangt eine Freischaltung (Security Access).';
   await restoreObd();
  }catch(err){why=err.message}
  finally{st.busy=false;ui()}
