@@ -129,7 +129,7 @@ button.link{all:unset;color:var(--acc);font-weight:700;cursor:pointer;text-decor
 <header>
  <div class="wrap">
   <div class="top">
-   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9.1</span></h1>
+   <h1>Auto-Diag <span id="ver" style="font-weight:500;opacity:.85">v1.9.2</span></h1>
    <div class="conn">
     <span class="pill"><span class="dot" id="dot"></span><span id="stat">Nicht verbunden</span></span>
     <button class="ghost" id="bConn">Adapter verbinden</button>
@@ -228,7 +228,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const APPV='1.9.1';
+const APPV='1.9.2';
 
 /* ---------- Fahrzeuge ---------- */
 const CARS={
@@ -474,7 +474,8 @@ async function readUdsEcu(e,order){
  else{await canSel();await cmd('ATSH'+e.tx);await cmd('ATCRA'+e.rx);await cmd('ATFCSH'+e.tx);await cmd('ATFCSD300000');await cmd('ATFCSM1')}
  let reason='keine Antwort';const raw=[];
  for(const p of order){
-  const r=await cmd(p==='uds'?'19020D':'1802FF00',6000);
+  const rq=p==='uds'?'19020D':'1802FF00';let r=await cmd(rq,6000);
+  if(r.some(l=>/7F (18|19) 80/.test(l)))for(const ses of p==='uds'?['1003']:['1092','1086']){const sr=await cmd(ses,3000);raw.push(`${ses} -> ${sr.join(' | ')}`);r=await cmd(rq,6000);if(!r.some(l=>/7F (18|19) 80/.test(l)))break}
   const all=parse(r,st.proto),msgs=all.filter(g=>g.hdr===e.rx&&!(g.data[0]===0x7F&&g.data[2]===0x78));
   const foreign=[...new Set(all.filter(g=>g.hdr!==e.rx).map(g=>g.hdr))];
   if(foreign.length)log(`# Achtung: Antworten von fremden Adressen ${foreign.join(', ')} ignoriert (erwartet ${e.rx})`);
